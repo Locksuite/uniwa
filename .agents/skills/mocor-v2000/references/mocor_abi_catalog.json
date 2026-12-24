@@ -1,0 +1,2114 @@
+{
+  "schema_version": 1,
+  "target": {
+    "device": "UNIWA V2000",
+    "soc": "Unisoc UMS9117 / T117 (Cortex-A7, ARMv7 Thumb-2)",
+    "os": "Unisoc MOCOR 20A / ThreadX",
+    "stock_firmware": "CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac",
+    "user_base": "0x88000000",
+    "kernel_base": "0x80a05e00",
+    "payload_base": "0x88D24000",
+    "payload_max_bytes": 262144,
+    "dhtb_size_offset": "0x30",
+    "mmi_res_exact_size": 11598348,
+    "lcd": {
+      "width": 240,
+      "height": 320,
+      "statusbar_height": 18,
+      "format": "RGB565"
+    },
+    "ram_anchors": {
+      "MMISMS_RAM_NV17": "0x81AD05A0",
+      "SMSV2_RT_PTR": "0x81AD0890",
+      "SMSV2_PERSIST_NV": "0x81AD0894",
+      "MMISMS_ORDER_LIST": "0x81ACE798",
+      "MMISMS_UNREAD_HEAD_PTR_OFF": "0xC4",
+      "MMISMS_ORDER_HEAD_PTR_OFF": "0xC8",
+      "NV_SMS_LOCK_ITEM_ID": "0x00070008",
+      "NV_SMS_PARAM_ITEM_ID": "0x00070011",
+      "NV_SMS_BASE_ME_ID": "0xC380"
+    }
+  },
+  "verified_apis": [
+    {
+      "addr": "0x8809e1fc",
+      "call_addr": "0x8809e1fc",
+      "mode": "arm32",
+      "macro": "sdk_SCI_ALLOCA",
+      "name": "SCI_ALLOCA",
+      "signature": "void *SCI_ALLOCA(uint32 size, const char *file, uint32 line)",
+      "category": "rtos_mem",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e42c",
+      "call_addr": "0x8809e42c",
+      "mode": "arm32",
+      "macro": "sdk_SCI_ALLOC",
+      "name": "SCI_ALLOC",
+      "signature": "void *SCI_ALLOC(uint32 size, const char *file, uint32 line)",
+      "category": "rtos_mem",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e444",
+      "call_addr": "0x8809e444",
+      "mode": "arm32",
+      "macro": "sdk_SCI_FREE",
+      "name": "SCI_FREE",
+      "signature": "void SCI_FREE(void *ptr, const char *file, uint32 line)",
+      "category": "rtos_mem",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e48c",
+      "call_addr": "0x8809e48c",
+      "mode": "arm32",
+      "macro": "sdk_SCI_MEMCPY",
+      "name": "SCI_MEMCPY",
+      "signature": "void *SCI_MEMCPY(void *dst, const void *src, uint32 n)",
+      "category": "rtos_mem",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e45c",
+      "call_addr": "0x8809e45c",
+      "mode": "arm32",
+      "macro": "sdk_SCI_MEMCLR",
+      "name": "SCI_MEMCLR",
+      "signature": "void SCI_MEMCLR(void *dst, uint32 n)",
+      "category": "rtos_mem",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e494",
+      "call_addr": "0x8809e494",
+      "mode": "arm32",
+      "macro": "sdk_strlen",
+      "name": "strlen",
+      "signature": "uint32 strlen(const char *s)",
+      "category": "libc",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e424",
+      "call_addr": "0x8809e424",
+      "mode": "arm32",
+      "macro": "sdk_memcmp",
+      "name": "memcmp",
+      "signature": "int32 memcmp(const void *a, const void *b, uint32 n)",
+      "category": "libc",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e4ac",
+      "call_addr": "0x8809e4ac",
+      "mode": "arm32",
+      "macro": "sdk_sprintf",
+      "name": "sprintf",
+      "signature": "int32 sprintf(char *buf, const char *fmt, ...)",
+      "category": "libc",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e464",
+      "call_addr": "0x8809e464",
+      "mode": "arm32",
+      "macro": "sdk_TraceLow",
+      "name": "SCI_TraceLow",
+      "signature": "void SCI_TraceLow(const char *fmt, ...)",
+      "category": "debug",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809e1c4",
+      "call_addr": "0x8809e1c4",
+      "mode": "arm32",
+      "macro": "sdk_TM_GetTime",
+      "name": "TM_GetSysTime",
+      "signature": "void TM_GetSysTime(SCI_TIME_T *out)",
+      "category": "time",
+      "notes": "ARM32 veneer (verified at 0x880b2b96)"
+    },
+    {
+      "addr": "0x8809e204",
+      "call_addr": "0x8809e204",
+      "mode": "arm32",
+      "macro": "sdk_TM_GetDate",
+      "name": "TM_GetSysDate",
+      "signature": "void TM_GetSysDate(SCI_DATE_T *out)",
+      "category": "time",
+      "notes": "ARM32 veneer (verified at 0x880b2b9c)"
+    },
+    {
+      "addr": "0x8809e1b4",
+      "call_addr": "0x8809e1b4",
+      "mode": "arm32",
+      "macro": "sdk_EFS_NvRead",
+      "name": "EFS_NvitemRead",
+      "signature": "uint32 EFS_NvitemRead(uint16 id, uint16 len, void *buf)",
+      "category": "nv",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809de04",
+      "call_addr": "0x8809de04",
+      "mode": "arm32",
+      "macro": "sdk_EFS_NvWrite",
+      "name": "EFS_NvitemWrite",
+      "signature": "uint32 EFS_NvitemWrite(uint16 id, uint16 len, const void *buf, uint8 async)",
+      "category": "nv",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809df3c",
+      "call_addr": "0x8809df3c",
+      "mode": "arm32",
+      "macro": "sdk_MNSMS_ReadSms",
+      "name": "MNSMS_ReadSmsEx",
+      "signature": "uint32 MNSMS_ReadSmsEx(uint32 dual_sys, uint32 storage, uint16 rec_id)",
+      "category": "sms_mn",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809df94",
+      "call_addr": "0x8809df94",
+      "mode": "arm32",
+      "macro": "sdk_MNSMS_GetSmsNum",
+      "name": "MNSMS_GetSmsNumEx",
+      "signature": "uint32 MNSMS_GetSmsNumEx(uint32 dual_sys, uint32 storage, uint16 *max_out, uint16 *used_out)",
+      "category": "sms_mn",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x8809dfb4",
+      "call_addr": "0x8809dfb4",
+      "mode": "arm32",
+      "macro": "sdk_MNSMS_UpdateSmsStatus",
+      "name": "MNSMS_UpdateSmsStatusEx",
+      "signature": "uint32 MNSMS_UpdateSmsStatusEx(uint32 dual_sys, uint32 storage, uint16 rec_id, uint32 mn_status)",
+      "category": "sms_mn",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x880c36a2",
+      "call_addr": "0x880c36a3",
+      "mode": "thumb",
+      "macro": "sdk_Tm2Second",
+      "name": "MMIAPICOM_Tm2Second",
+      "signature": "uint32 Tm2Second(uint32 sec, uint32 min, uint32 hour, uint32 day, uint32 mon, uint32 year)",
+      "category": "time",
+      "notes": "Base year verified"
+    },
+    {
+      "addr": "0x880c37c6",
+      "call_addr": "0x880c37c7",
+      "mode": "thumb",
+      "macro": "sdk_Second2Tm",
+      "name": "MMIAPICOM_Second2Tm",
+      "signature": "void Second2Tm(MMI_TM_T *out, uint32 sec)",
+      "category": "time",
+      "notes": "24B MMI_TM_T out"
+    },
+    {
+      "addr": "0x880b2b88",
+      "call_addr": "0x880b2b89",
+      "mode": "thumb",
+      "macro": "sdk_GetCurTimeSec",
+      "name": "MMISMS_GetCurTimeSec",
+      "signature": "uint32 GetCurTimeSec(void)",
+      "category": "time",
+      "notes": ""
+    },
+    {
+      "addr": "0x885fac34",
+      "call_addr": "0x885fac35",
+      "mode": "thumb",
+      "macro": "sdk_MMINV_Read",
+      "name": "MMINV_Read",
+      "signature": "uint32 MMINV_Read(uint32 item_id, void *buf)",
+      "category": "nv",
+      "notes": ""
+    },
+    {
+      "addr": "0x885fad18",
+      "call_addr": "0x885fad19",
+      "mode": "thumb",
+      "macro": "sdk_MMINV_Write",
+      "name": "MMINV_Write",
+      "signature": "uint32 MMINV_Write(uint32 item_id, const void *buf)",
+      "category": "nv",
+      "notes": ""
+    },
+    {
+      "addr": "0x880b0310",
+      "call_addr": "0x880b0311",
+      "mode": "thumb",
+      "macro": "sdk_GUI_FillRect",
+      "name": "GUI_FillRect",
+      "signature": "void GUI_FillRect(const GUI_LCD_DEV_INFO *dev, GUI_RECT_T r, uint16 rgb565)",
+      "category": "gfx",
+      "notes": "Use dev={0,0}; never touch y<18 StatusBar"
+    },
+    {
+      "addr": "0x885eb3da",
+      "call_addr": "0x885eb3db",
+      "mode": "thumb",
+      "macro": "sdk_GUISTR_DrawTextInRect",
+      "name": "GUISTR_DrawTextToLCDInRect",
+      "signature": "void GUISTR_DrawTextInRect(const GUI_LCD_DEV_INFO *dev, const GUI_RECT_T *disp_r, const GUI_RECT_T *clip_r, const MMI_STRING_T *str, const GUISTR_STYLE_T *st, uint32 state, int32 dir)",
+      "category": "gfx",
+      "notes": "GUISTR_STATE_V05=0x19; style.font_color is RGB565 at +0x04"
+    },
+    {
+      "addr": "0x885e9a80",
+      "call_addr": "0x885e9a81",
+      "mode": "thumb",
+      "macro": "sdk_GUISTR_Width",
+      "name": "GUISTR_GetStringWidth",
+      "signature": "uint16 GUISTR_Width(const GUISTR_STYLE_T *st, const MMI_STRING_T *str, uint32 state)",
+      "category": "gfx",
+      "notes": ""
+    },
+    {
+      "addr": "0x88ad21cc",
+      "call_addr": "0x88ad21cd",
+      "mode": "thumb",
+      "macro": "sdk_StoreUpdateRect",
+      "name": "MMITHEME_StoreUpdateRect",
+      "signature": "void StoreUpdateRect(const GUI_LCD_DEV_INFO *dev, GUI_RECT_T rect)",
+      "category": "gfx",
+      "notes": "Use dev={0,0}; clip y>=18"
+    },
+    {
+      "addr": "0x8801bda6",
+      "call_addr": "0x8801bda7",
+      "mode": "thumb",
+      "macro": "sdk_GetStringWidth",
+      "name": "GUI_GetStringWidth",
+      "signature": "uint16 GetStringWidth(uint16 font, const wchar *wstr, uint16 len, uint16 char_space)",
+      "category": "gfx",
+      "notes": ""
+    },
+    {
+      "addr": "0x8801c164",
+      "call_addr": "0x8801c165",
+      "mode": "thumb",
+      "macro": "sdk_GetFontHeight",
+      "name": "GUI_GetFontHeight",
+      "signature": "uint16 GetFontHeight(uint16 font, const wchar *wstr, uint16 len)",
+      "category": "gfx",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b2745c",
+      "call_addr": "0x88b2745d",
+      "mode": "thumb",
+      "macro": "sdk_MMK_CreateWin",
+      "name": "MMK_CreateWin",
+      "signature": "uint32 MMK_CreateWin(const uint32 *win_tab, uint32 add_data)",
+      "category": "mmk",
+      "notes": "Safe win_id range 0x003Exxxx"
+    },
+    {
+      "addr": "0x885fa242",
+      "call_addr": "0x885fa243",
+      "mode": "thumb",
+      "macro": "sdk_MMK_CloseWin",
+      "name": "MMK_CloseWin",
+      "signature": "uint8 MMK_CloseWin(uint32 win_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b280e6",
+      "call_addr": "0x88b280e7",
+      "mode": "thumb",
+      "macro": "sdk_MMK_IsOpenWin",
+      "name": "MMK_IsOpenWin",
+      "signature": "uint8 MMK_IsOpenWin(uint32 win_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b28654",
+      "call_addr": "0x88b28655",
+      "mode": "thumb",
+      "macro": "sdk_MMK_GetFocusWin",
+      "name": "MMK_GetFocusWinHandle",
+      "signature": "uint32 MMK_GetFocusWin(void)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b28682",
+      "call_addr": "0x88b28683",
+      "mode": "thumb",
+      "macro": "sdk_MMK_IsFocusWin",
+      "name": "MMK_IsFocusWin",
+      "signature": "uint8 MMK_IsFocusWin(uint32 win_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835c024",
+      "call_addr": "0x8835c025",
+      "mode": "thumb",
+      "macro": "sdk_MMK_SetActiveCtrl",
+      "name": "MMK_SetActiveCtrl",
+      "signature": "uint8 MMK_SetActiveCtrl(uint32 ctrl_handle, uint8 is_paint)",
+      "category": "mmk",
+      "notes": "Requires real MMI_HANDLE_T, NEVER IGUICTRL_T*"
+    },
+    {
+      "addr": "0x8835c12c",
+      "call_addr": "0x8835c12d",
+      "mode": "thumb",
+      "macro": "sdk_MMK_SetAtvCtrl",
+      "name": "MMK_SetAtvCtrl",
+      "signature": "void MMK_SetAtvCtrl(uint32 win_id, uint32 ctrl_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835c422",
+      "call_addr": "0x8835c423",
+      "mode": "thumb",
+      "macro": "sdk_MMK_SetCtrlDisableActive",
+      "name": "MMK_SetCtrlDisableActive",
+      "signature": "void MMK_SetCtrlDisableActive(uint32 ctrl_handle, uint32 is_disable)",
+      "category": "mmk",
+      "notes": "Polarity: 1=disable/lose active (0xF033), 0=re-enable"
+    },
+    {
+      "addr": "0x8835bec0",
+      "call_addr": "0x8835bec1",
+      "mode": "thumb",
+      "macro": "sdk_MMK_GetCtrlHandle",
+      "name": "MMK_GetCtrlHandleByWin",
+      "signature": "uint32 MMK_GetCtrlHandle(uint32 win_id, uint32 ctrl_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835be9a",
+      "call_addr": "0x8835be9b",
+      "mode": "thumb",
+      "macro": "sdk_MMK_GetCtrlPtr",
+      "name": "MMK_GetCtrlPtr",
+      "signature": "void *MMK_GetCtrlPtr(uint32 ctrl_handle)",
+      "category": "mmk",
+      "notes": "CTRLBASEEDIT_OBJ_T.im_ctrl_handle is at +0x88"
+    },
+    {
+      "addr": "0x88b4d25c",
+      "call_addr": "0x88b4d25d",
+      "mode": "thumb",
+      "macro": "sdk_IGUICTRL_GetCtrlHandle",
+      "name": "IGUICTRL_GetCtrlHandle",
+      "signature": "uint32 IGUICTRL_GetCtrlHandle(const void *ctrl_ptr)",
+      "category": "mmk",
+      "notes": "Converts MMK_CreateControl return IGUICTRL_T* -> MMI_HANDLE_T"
+    },
+    {
+      "addr": "0x88b287e2",
+      "call_addr": "0x88b287e3",
+      "mode": "thumb",
+      "macro": "sdk_MMK_GetWinAddData",
+      "name": "MMK_GetWinAddData",
+      "signature": "uint32 MMK_GetWinAddData(uint32 win_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b28724",
+      "call_addr": "0x88b28725",
+      "mode": "thumb",
+      "macro": "sdk_MMK_GetWinAddDataPtr",
+      "name": "MMK_GetWinAddDataPtr",
+      "signature": "void *MMK_GetWinAddDataPtr(uint32 win_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b287ca",
+      "call_addr": "0x88b287cb",
+      "mode": "thumb",
+      "macro": "sdk_MMK_SetWinAddData",
+      "name": "MMK_SetWinAddData",
+      "signature": "void MMK_SetWinAddData(uint32 win_id, uint32 data)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835a552",
+      "call_addr": "0x8835a553",
+      "mode": "thumb",
+      "macro": "sdk_MMK_SendMsg",
+      "name": "MMK_SendMsg",
+      "signature": "uint8 MMK_SendMsg(uint32 handle, uint32 msg_id, const void *param)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835a610",
+      "call_addr": "0x8835a611",
+      "mode": "thumb",
+      "macro": "sdk_MMK_PostMsg",
+      "name": "MMK_PostMsg",
+      "signature": "uint8 MMK_PostMsg(uint32 handle, uint32 msg_id, const void *param, uint32 sz)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835bc04",
+      "call_addr": "0x8835bc05",
+      "mode": "thumb",
+      "macro": "sdk_MMK_CreateControl",
+      "name": "MMK_CreateControl",
+      "signature": "void *MMK_CreateControl(const MMI_CONTROL_CREATE_T *cr)",
+      "category": "mmk",
+      "notes": "Returns IGUICTRL_T*; convert via sdk_IGUICTRL_GetCtrlHandle before EDIT_*"
+    },
+    {
+      "addr": "0x88b29c5c",
+      "call_addr": "0x88b29c5d",
+      "mode": "thumb",
+      "macro": "sdk_MMK_StartWinTimer",
+      "name": "MMK_CreateWinTimer",
+      "signature": "uint8 MMK_StartWinTimer(uint32 win_id, uint32 ms, uint32 is_period, const char *file, uint32 line)",
+      "category": "mmk",
+      "notes": "Requires non-NULL __FILE__, __LINE__; fires MSG_TIMER=0xF020"
+    },
+    {
+      "addr": "0x88b29c9a",
+      "call_addr": "0x88b29c9b",
+      "mode": "thumb",
+      "macro": "sdk_MMK_StopTimer",
+      "name": "MMK_StopTimer",
+      "signature": "void MMK_StopTimer(uint8 timer_id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b27502",
+      "call_addr": "0x88b27503",
+      "mode": "thumb",
+      "macro": "sdk_MMK_ConvIdToHandle",
+      "name": "MMK_ConvertIdToHandle",
+      "signature": "uint32 MMK_ConvIdToHandle(uint32 id)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x887e5baa",
+      "call_addr": "0x887e5bab",
+      "mode": "thumb",
+      "macro": "sdk_GUIAPICTRL_SetRect",
+      "name": "GUIAPICTRL_SetRect",
+      "signature": "void GUIAPICTRL_SetRect(uint32 ctrl, const GUI_RECT_T *rect)",
+      "category": "mmk",
+      "notes": ""
+    },
+    {
+      "addr": "0x887e5c40",
+      "call_addr": "0x887e5c41",
+      "mode": "thumb",
+      "macro": "sdk_GUIAPICTRL_SetBothRect",
+      "name": "GUIAPICTRL_SetBothRect",
+      "signature": "uint8 GUIAPICTRL_SetBothRect(uint32 ctrl_handle, const GUI_BOTH_RECT_T *br)",
+      "category": "mmk",
+      "notes": "Takes MMI_HANDLE_T; updates both_rect"
+    },
+    {
+      "addr": "0x880aa19e",
+      "call_addr": "0x880aa19f",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_GetString",
+      "name": "CTRLBASEEDIT_GetString",
+      "signature": "void EDIT_GetString(uint32 ctrl, MMI_STRING_T *out)",
+      "category": "edit",
+      "notes": "Takes MMI_HANDLE_T"
+    },
+    {
+      "addr": "0x880aa1da",
+      "call_addr": "0x880aa1db",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetString",
+      "name": "CTRLBASEEDIT_SetString",
+      "signature": "void EDIT_SetString(uint32 ctrl, const wchar *wstr, uint16 len)",
+      "category": "edit",
+      "notes": "NO-OP when len==0 in Stock V05; use sdk_EDIT_ClearAllStr to clear"
+    },
+    {
+      "addr": "0x880aa2cc",
+      "call_addr": "0x880aa2cd",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_ClearAllStr",
+      "name": "CTRLBASEEDIT_ClearAllStr",
+      "signature": "uint32 EDIT_ClearAllStr(uint32 ctrl)",
+      "category": "edit",
+      "notes": "Properly clears text and syncs IM"
+    },
+    {
+      "addr": "0x880aa552",
+      "call_addr": "0x880aa553",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetDividingLine",
+      "name": "CTRLBASEEDIT_SetDividingLine",
+      "signature": "void EDIT_SetDividingLine(uint32 ctrl, uint16 width, uint16 color565)",
+      "category": "edit",
+      "notes": ""
+    },
+    {
+      "addr": "0x880aa572",
+      "call_addr": "0x880aa573",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetHandleRedKey",
+      "name": "CTRLBASEEDIT_SetHandleRedKey",
+      "signature": "void EDIT_SetHandleRedKey(uint32 flag, uint32 ctrl)",
+      "category": "edit",
+      "notes": ""
+    },
+    {
+      "addr": "0x880aa620",
+      "call_addr": "0x880aa621",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetSoftkey",
+      "name": "CTRLBASEEDIT_SetSoftkey",
+      "signature": "void EDIT_SetSoftkey(uint32 ctrl, uint32 idx, uint16 mode, uint32 text_id, uint32 icon_or_str, void *p5)",
+      "category": "edit",
+      "notes": "6 arguments"
+    },
+    {
+      "addr": "0x880aa6c4",
+      "call_addr": "0x880aa6c5",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetStyle",
+      "name": "CTRLBASEEDIT_SetStyle",
+      "signature": "void EDIT_SetStyle(uint32 ctrl, uint32 style)",
+      "category": "edit",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af75ae",
+      "call_addr": "0x88af75af",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetDispImIcon",
+      "name": "CTRLBASEEDIT_SetDispImIcon",
+      "signature": "uint32 EDIT_SetDispImIcon(uint32 ctrl, uint32 is_disp)",
+      "category": "edit",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af7602",
+      "call_addr": "0x88af7603",
+      "mode": "thumb",
+      "macro": "sdk_EDIT_SetFont",
+      "name": "CTRLBASEEDIT_SetFont",
+      "signature": "void EDIT_SetFont(uint32 ctrl, const uint32 *font_ptr, const uint16 *color565_ptr)",
+      "category": "edit",
+      "notes": "Pointers to u32 font and u16 RGB565 color (pass 0xFFFF for dark theme)"
+    },
+    {
+      "addr": "0x88064d1a",
+      "call_addr": "0x88064d1b",
+      "mode": "thumb",
+      "macro": "sdk_IM_GetType",
+      "name": "GUIIM_GetType",
+      "signature": "uint32 IM_GetType(uint32 im_handle)",
+      "category": "edit",
+      "notes": "Real entry; never call 0x88064d20"
+    },
+    {
+      "addr": "0x88064d2c",
+      "call_addr": "0x88064d2d",
+      "mode": "thumb",
+      "macro": "sdk_IM_GetMethod",
+      "name": "GUIIM_GetMethod",
+      "signature": "uint32 IM_GetMethod(uint32 im_handle)",
+      "category": "edit",
+      "notes": ""
+    },
+    {
+      "addr": "0x885e7dce",
+      "call_addr": "0x885e7dcf",
+      "mode": "thumb",
+      "macro": "sdk_SMS_IsInit",
+      "name": "MMIAPISMS_IsSMSInit",
+      "signature": "uint32 SMS_IsInit(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x885e8a6e",
+      "call_addr": "0x885e8a6f",
+      "mode": "thumb",
+      "macro": "sdk_SMS_IsOrderReady",
+      "name": "MMIAPISMS_IsOrderReady",
+      "signature": "uint32 SMS_IsOrderReady(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3cdc0",
+      "call_addr": "0x88b3cdc1",
+      "mode": "thumb",
+      "macro": "sdk_GetBoxCount",
+      "name": "MMISMS_GetBoxCount",
+      "signature": "uint16 GetBoxCount(uint32 box)",
+      "category": "sms_mmi",
+      "notes": "box 1..4"
+    },
+    {
+      "addr": "0x88b3be1a",
+      "call_addr": "0x88b3be1b",
+      "mode": "thumb",
+      "macro": "sdk_GetOrderByBox",
+      "name": "MMISMS_GetOrderIdByBoxIndex",
+      "signature": "MMISMS_STATE_T *GetOrderByBox(uint32 box, uint16 idx)",
+      "category": "sms_mmi",
+      "notes": "Validate ptr>>28==8"
+    },
+    {
+      "addr": "0x88388ffc",
+      "call_addr": "0x88388ffd",
+      "mode": "thumb",
+      "macro": "sdk_GetAddrByOrder",
+      "name": "MMISMS_GetAddressByOrder",
+      "signature": "uint32 GetAddrByOrder(const MMISMS_STATE_T *st, uint32 *sim_out, char *ascii_out, uint32 max_len)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af7c52",
+      "call_addr": "0x88af7c53",
+      "mode": "thumb",
+      "macro": "sdk_PB_GetNameByNumber",
+      "name": "MMIAPIPB_GetNameByNumber",
+      "signature": "uint32 PB_GetNameByNumber(const void *bcd_len_ton_digits, MMI_STRING_T *out, uint32 max_len, uint32 zero)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3b80c",
+      "call_addr": "0x88b3b80d",
+      "mode": "thumb",
+      "macro": "sdk_GetPBName_Stock",
+      "name": "MMISMS_GetNameByOrder",
+      "signature": "void GetPBName_Stock(const MMISMS_STATE_T *st, MMI_STRING_T *out, uint16 max_len)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x880b84e8",
+      "call_addr": "0x880b84e9",
+      "mode": "thumb",
+      "macro": "sdk_SMS_ReadByOrder",
+      "name": "MMISMS_ReadSmsByOrder",
+      "signature": "uint32 SMS_ReadByOrder(const MMISMS_STATE_T *st, void (*cb)(void *), uint32 zero, uint32 win_id)",
+      "category": "sms_mmi",
+      "notes": "Async SIM SMS load -> MSG_SMSV2_READ_DONE 0x0107"
+    },
+    {
+      "addr": "0x885e9018",
+      "call_addr": "0x885e9019",
+      "mode": "thumb",
+      "macro": "sdk_SMS_GetReadContent",
+      "name": "MMISMS_GetReadContent",
+      "signature": "void SMS_GetReadContent(void *blk_0x728)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x885c74ae",
+      "call_addr": "0x885c74af",
+      "mode": "thumb",
+      "macro": "sdk_SMS_ExtractReadBody",
+      "name": "MMISMS_ExtractReadBody",
+      "signature": "void SMS_ExtractReadBody(const void *blk, wchar *w_out, uint16 *len_out)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x885e8732",
+      "call_addr": "0x885e8733",
+      "mode": "thumb",
+      "macro": "sdk_GetCurOrderId",
+      "name": "MMISMS_GetCurOperationOrderId",
+      "signature": "MMISMS_STATE_T *GetCurOrderId(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x885c8994",
+      "call_addr": "0x885c8995",
+      "mode": "thumb",
+      "macro": "sdk_ShowNewMsgPrompt",
+      "name": "MMISMS_ShowNewMsgPrompt",
+      "signature": "void ShowNewMsgPrompt(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b64df6",
+      "call_addr": "0x88b64df7",
+      "mode": "thumb",
+      "macro": "sdk_WriteMsgWithData_Stock",
+      "name": "MMISMS_WriteNewMessageWithData",
+      "signature": "void WriteMsgWithData_Stock(uint32 dual_sys, const MMI_STRING_T *msg, uint32 r2, const uint8 *dest, uint32 len)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x8836f6d6",
+      "call_addr": "0x8836f6d7",
+      "mode": "thumb",
+      "macro": "sdk_EnterStockSmsInit",
+      "name": "EnterMainSms_Resume",
+      "signature": "void EnterMainSms_Resume(void)",
+      "category": "sms_mmi",
+      "notes": "Trampoline after pre-init movs @ 0x8836f6d2; also 0x8836f6d3 entry"
+    },
+    {
+      "addr": "0x8836f6d2",
+      "call_addr": "0x8836f6d3",
+      "mode": "thumb",
+      "macro": "sdk_EnterStockSmsInit",
+      "name": "EnterMainSms",
+      "signature": "void EnterMainSms(void)",
+      "category": "sms_mmi",
+      "notes": "Patched entry"
+    },
+    {
+      "addr": "0x88b3d424",
+      "call_addr": "0x88b3d425",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_RefreshOrder1",
+      "name": "MMISMS_RefreshOrder1",
+      "signature": "void MMISMS_RefreshOrder1(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3d4ac",
+      "call_addr": "0x88b3d4ad",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_RefreshOrder2",
+      "name": "MMISMS_RefreshOrder2",
+      "signature": "void MMISMS_RefreshOrder2(void)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3eb44",
+      "call_addr": "0x88b3eb45",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_SetOrderMarked",
+      "name": "MMISMS_SetOrderMarked",
+      "signature": "void MMISMS_SetOrderMarked(const MMISMS_STATE_T *st, uint32 marked)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3eb56",
+      "call_addr": "0x88b3eb57",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_SetAllOrderMarked",
+      "name": "MMISMS_SetAllOrderMarked",
+      "signature": "void MMISMS_SetAllOrderMarked(uint32 marked)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b3b43a",
+      "call_addr": "0x88b3b43b",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_GetBoxTypeByOrder",
+      "name": "MMISMS_GetBoxTypeByOrder",
+      "signature": "uint32 MMISMS_GetBoxTypeByOrder(const MMISMS_STATE_T *st)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x885c9424",
+      "call_addr": "0x885c9425",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_EnterDelWaitWin",
+      "name": "MMISMS_EnterDelWaitWin",
+      "signature": "void MMISMS_EnterDelWaitWin(const uint32 *win_tab, uint32 (*cb)(void *, void *), void *p)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88aae34a",
+      "call_addr": "0x88aae34b",
+      "mode": "thumb",
+      "macro": "sdk_NV_ReadSmsItem",
+      "name": "MMINV_ReadSmsItem",
+      "signature": "uint8 NV_ReadSmsItem(uint16 rec_id, MMISMS_NV_RECORD_T *out)",
+      "category": "sms_nv",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835131c",
+      "call_addr": "0x8835131c",
+      "mode": "arm32",
+      "macro": "sdk_DecodeSmsTpdu",
+      "name": "MNSMS_DecodeSmsTpdu",
+      "signature": "uint32 DecodeSmsTpdu(uint32 dual_sys, uint32 tpdu_type, uint16 tpdu_len, const uint8 *tpdu, void *out_ud, void *out_udh)",
+      "category": "sms_mn",
+      "notes": "ARM32 veneer"
+    },
+    {
+      "addr": "0x88b5af0e",
+      "call_addr": "0x88b5af0f",
+      "mode": "thumb",
+      "macro": "sdk_DecodeContent",
+      "name": "MMISMS_DecodeContent",
+      "signature": "void DecodeContent(uint32 dual_sys, uint8 is_ucs2, uint16 tpdu_len, const uint8 *tpdu, void *out_content)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b4116c",
+      "call_addr": "0x88b4116d",
+      "mode": "thumb",
+      "macro": "sdk_ClearDestList",
+      "name": "MMISMS_ClearDestList",
+      "signature": "void ClearDestList(void)",
+      "category": "sms_send",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b41178",
+      "call_addr": "0x88b41179",
+      "mode": "thumb",
+      "macro": "sdk_AppendDestAddr",
+      "name": "MMISMS_AppendDestAddr",
+      "signature": "uint8 AppendDestAddr(const char *num_ascii, uint8 num_len, void *dest_list_plus2)",
+      "category": "sms_send",
+      "notes": ""
+    },
+    {
+      "addr": "0x880b8ec0",
+      "call_addr": "0x880b8ec1",
+      "mode": "thumb",
+      "macro": "sdk_SendSmsWithData",
+      "name": "MMISMS_AppSendSmsWithData",
+      "signature": "uint32 SendSmsWithData(uint32 dual_sys, uint8 is_resend, const void *dest_info_0x1034, const wchar *wptr, uint32 wlen, const void *cb)",
+      "category": "sms_send",
+      "notes": ""
+    },
+    {
+      "addr": "0x88360e4a",
+      "call_addr": "0x88360e4b",
+      "mode": "thumb",
+      "macro": "sdk_IsSimOk",
+      "name": "MMIAPIPHONE_IsSimOk",
+      "signature": "uint8 IsSimOk(uint32 dual_sys)",
+      "category": "sim",
+      "notes": ""
+    },
+    {
+      "addr": "0x88360e86",
+      "call_addr": "0x88360e87",
+      "mode": "thumb",
+      "macro": "sdk_GetSimAvailNum",
+      "name": "MMIAPIPHONE_GetSimAvailNum",
+      "signature": "uint16 GetSimAvailNum(uint16 *first_sim_out)",
+      "category": "sim",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b04240",
+      "call_addr": "0x88b04241",
+      "mode": "thumb",
+      "macro": "sdk_GetAnsOrigSim",
+      "name": "MMISMS_GetAnswerOrigSim",
+      "signature": "uint8 GetAnsOrigSim(void)",
+      "category": "sim",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b0435a",
+      "call_addr": "0x88b0435b",
+      "mode": "thumb",
+      "macro": "sdk_GetPrefSim",
+      "name": "MMISMS_GetPrefSim",
+      "signature": "uint32 GetPrefSim(void)",
+      "category": "sim",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b5bfe8",
+      "call_addr": "0x88b5bfe9",
+      "mode": "thumb",
+      "macro": "sdk_GetPBName",
+      "name": "MMISMS_GetPBNameByAscii",
+      "signature": "uint8 GetPBName(const uint8 *ascii_num, MMI_STRING_T *name_out, uint16 max_len)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af7b52",
+      "call_addr": "0x88af7b53",
+      "mode": "thumb",
+      "macro": "sdk_OpenPBPicker",
+      "name": "MMIAPIPB_OpenNumberPicker",
+      "signature": "void OpenPBPicker(uint32 list_type, uint32 sel_type, uint32 mode, uint16 max_cnt, uint32 caller_win_id, void (*cb)(uint32))",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af7d2a",
+      "call_addr": "0x88af7d2b",
+      "mode": "thumb",
+      "macro": "sdk_PB_GetSelectCount",
+      "name": "MMIAPIPB_GetSelectCount",
+      "signature": "uint32 PB_GetSelectCount(uint32 handle)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88af7b88",
+      "call_addr": "0x88af7b89",
+      "mode": "thumb",
+      "macro": "sdk_PB_GetSelectNumber",
+      "name": "MMIAPIPB_GetSelectNumber",
+      "signature": "void PB_GetSelectNumber(uint32 handle, uint8 *out, uint32 max_len, uint16 idx)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b656a4",
+      "call_addr": "0x88b656a5",
+      "mode": "thumb",
+      "macro": "sdk_MMIPB_ExtractToDest",
+      "name": "MMISMS_ExtractPBToDest",
+      "signature": "uint8 MMIPB_ExtractToDest(void *dest_buf_0x1034, uint32 pb_handle, uint32 msg_id_0x500)",
+      "category": "pb",
+      "notes": ""
+    },
+    {
+      "addr": "0x88349f16",
+      "call_addr": "0x88349f17",
+      "mode": "thumb",
+      "macro": "sdk_MakeCall",
+      "name": "MMIAPICC_MakeCall",
+      "signature": "uint32 MakeCall(uint32 dual_sys, const uint8 *num_ascii, uint16 len, uint32 a3, uint32 a4, uint32 a5, uint32 a6, uint32 a7)",
+      "category": "call",
+      "notes": ""
+    },
+    {
+      "addr": "0x885e9040",
+      "call_addr": "0x885e9041",
+      "mode": "thumb",
+      "macro": "sdk_UpdateSmsIcon",
+      "name": "MMISMS_UpdateSmsIcon",
+      "signature": "void UpdateSmsIcon(uint32 flag)",
+      "category": "sms_mmi",
+      "notes": "Updated sig taking uint32 flag (verified at 0x885e9040)"
+    },
+    {
+      "addr": "0x88b3c388",
+      "call_addr": "0x88b3c389",
+      "mode": "thumb",
+      "macro": "sdk_UpdateUnreadUI",
+      "name": "MMISMS_UpdateUnreadOrder",
+      "signature": "void UpdateUnreadUI(uint32 rec_id_or_zero)",
+      "category": "sms_mmi",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b7241c",
+      "call_addr": "0x88b7241d",
+      "mode": "thumb",
+      "macro": "sdk_EnterTemplatesWin",
+      "name": "MMISMS_EnterTemplatesWin",
+      "signature": "void EnterTemplatesWin(void)",
+      "category": "sms_win",
+      "notes": "Prefer integrated SMS V2 templates for speed"
+    },
+    {
+      "addr": "0x8838dd9c",
+      "call_addr": "0x8838dd9d",
+      "mode": "thumb",
+      "macro": "sdk_EnterSimMsgWin",
+      "name": "MMISMS_EnterSimMsgWin",
+      "signature": "void EnterSimMsgWin(void)",
+      "category": "sms_win",
+      "notes": ""
+    },
+    {
+      "addr": "0x88384f46",
+      "call_addr": "0x88384f47",
+      "mode": "thumb",
+      "macro": "sdk_EnterVoicemailWin",
+      "name": "MMISMS_EnterVoicemailWin",
+      "signature": "void EnterVoicemailWin(void)",
+      "category": "sms_win",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b55f20",
+      "call_addr": "0x88b55f21",
+      "mode": "thumb",
+      "macro": "sdk_EnterCellBcastWin",
+      "name": "MMISMS_EnterCellBcastWin",
+      "signature": "void EnterCellBcastWin(void)",
+      "category": "sms_win",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b73010",
+      "call_addr": "0x88b73011",
+      "mode": "thumb",
+      "macro": "sdk_EnterStockSetWin",
+      "name": "MMISMS_EnterSettingWin",
+      "signature": "void EnterStockSetWin(void)",
+      "category": "sms_win",
+      "notes": ""
+    },
+    {
+      "addr": "0x88b72ce6",
+      "call_addr": "0x88b72ce7",
+      "mode": "thumb",
+      "macro": "sdk_EnterClassicSms",
+      "name": "MMISMS_EnterClassicMenu",
+      "signature": "void EnterClassicSms(uint8 is_reenter)",
+      "category": "sms_win",
+      "notes": ""
+    },
+    {
+      "addr": "0x8835262c",
+      "call_addr": "0x8835262d",
+      "mode": "thumb",
+      "macro": "sdk_SFS_CloseFile",
+      "name": "SFS_CloseFile",
+      "signature": "uint32 SFS_CloseFile(uint32 h)",
+      "category": "sfs",
+      "notes": "Never call SFS at boot or MSG_OPEN_WINDOW"
+    },
+    {
+      "addr": "0x883526aa",
+      "call_addr": "0x883526ab",
+      "mode": "thumb",
+      "macro": "sdk_SFS_ReadFile",
+      "name": "SFS_ReadFile",
+      "signature": "uint32 SFS_ReadFile(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ov)",
+      "category": "sfs",
+      "notes": "Never call SFS at boot or MSG_OPEN_WINDOW"
+    },
+    {
+      "addr": "0x88352700",
+      "call_addr": "0x88352701",
+      "mode": "thumb",
+      "macro": "sdk_SFS_WriteFile",
+      "name": "SFS_WriteFile",
+      "signature": "uint32 SFS_WriteFile(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ov)",
+      "category": "sfs",
+      "notes": "Never call SFS at boot or MSG_OPEN_WINDOW"
+    },
+    {
+      "addr": "0x88af2cd2",
+      "call_addr": "0x88af2cd3",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMISMS_IsSimOperationBusy",
+      "signature": "uint32 MMISMS_IsSimOperationBusy(void)",
+      "category": "sim_lock",
+      "notes": "Used by sms_v2_hook_nv8_lock_list"
+    },
+    {
+      "addr": "0x885b6b52",
+      "call_addr": "0x885b6b53",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMISMS_SetSimLock1",
+      "signature": "void MMISMS_SetSimLock1(uint16 rec_id, uint8 lock_bit)",
+      "category": "sim_lock",
+      "notes": "Used for box==1 in sms_v2_hook_nv8_lock_list"
+    },
+    {
+      "addr": "0x88b599e4",
+      "call_addr": "0x88b599e5",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMISMS_SetSimLock2",
+      "signature": "void MMISMS_SetSimLock2(uint16 rec_id, uint8 lock_bit)",
+      "category": "sim_lock",
+      "notes": "Used for box==2 in sms_v2_hook_nv8_lock_list"
+    },
+    {
+      "addr": "0x88b56768",
+      "call_addr": "0x88b56769",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMISMS_SetSimDone2",
+      "signature": "void MMISMS_SetSimDone2(uint16 a, uint8 b)",
+      "category": "sim_lock",
+      "notes": "Used for box==2 cleanup in sms_v2_hook_nv8_lock_list"
+    },
+    {
+      "addr": "0x88b5827c",
+      "call_addr": "0x88b5827d",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMISMS_SetSimLock3",
+      "signature": "void MMISMS_SetSimLock3(uint16 rec_id, uint8 lock_bit)",
+      "category": "sim_lock",
+      "notes": "Used for box==3 in sms_v2_hook_nv8_lock_list"
+    },
+    {
+      "addr": "0x88b40f36",
+      "call_addr": "0x88b40f37",
+      "mode": "thumb",
+      "macro": "",
+      "name": "Stock_MMISMS_HandleSendCnf",
+      "signature": "void Stock_MMISMS_HandleSendCnf(const void *sig)",
+      "category": "sms_hooks",
+      "notes": "Stock send confirmation handler wrapped by sms_v2_hook_send_cnf"
+    },
+    {
+      "addr": "0x885c6ea8",
+      "call_addr": "0x885c6ea9",
+      "mode": "thumb",
+      "macro": "",
+      "name": "Stock_MMISMS_HandleSmsInd",
+      "signature": "uint32 Stock_MMISMS_HandleSmsInd(const void *sig)",
+      "category": "sms_hooks",
+      "notes": "Stock MT SMS ind handler wrapped by sms_v2_hook_sms_ind"
+    },
+    {
+      "addr": "0x885c72d2",
+      "call_addr": "0x885c72d3",
+      "mode": "thumb",
+      "macro": "",
+      "name": "Stock_MMISMS_HandleStatusRep",
+      "signature": "void Stock_MMISMS_HandleStatusRep(const void *sig)",
+      "category": "sms_hooks",
+      "notes": "Stock status report handler wrapped by sms_v2_hook_status_rep"
+    },
+    {
+      "addr": "0x8838b51c",
+      "call_addr": "0x8838b51c",
+      "mode": "data",
+      "macro": "",
+      "name": "Stock_EnterMessageBoxWin_TablePtr",
+      "signature": "const void *Stock_EnterMessageBoxWin_TablePtr",
+      "category": "sms_hooks",
+      "notes": "Table ptr loaded into r1 in enter_box_stock_resume naked trampoline"
+    },
+    {
+      "addr": "0x8838b12c",
+      "call_addr": "0x8838b12d",
+      "mode": "thumb",
+      "macro": "",
+      "name": "Stock_EnterMessageBoxWin_Resume",
+      "signature": "void Stock_EnterMessageBoxWin_Resume(uint32 box_type)",
+      "category": "sms_hooks",
+      "notes": "Resumes EnterMessageBoxWin @ +8 after prologue"
+    },
+    {
+      "addr": "0x88389410",
+      "call_addr": "0x88389411",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_SaveNumToPB",
+      "name": "MMISMS_SaveNumToPB",
+      "signature": "void MMISMS_SaveNumToPB(const MMISMS_STATE_T *st, const char *ascii_num)",
+      "category": "phonebook",
+      "notes": "Verified at 0x88389410"
+    },
+    {
+      "addr": "0x8839fcc8",
+      "call_addr": "0x8839fcc9",
+      "mode": "thumb",
+      "macro": "sdk_MainMenu_GetStaticItemData",
+      "name": "MMIMAINMENU_GetStaticItemData",
+      "signature": "uint32 MMIMAINMENU_GetStaticItemData(uint32 menu_id, uint32 group_id, void *out)",
+      "category": "mainmenu",
+      "notes": "mmi_mainmenu_data.c @ 0x8839fcc8"
+    },
+    {
+      "addr": "0x8839fdcc",
+      "call_addr": "0x8839fdcd",
+      "mode": "thumb",
+      "macro": "sdk_MainMenu_GetStaticMenuList",
+      "name": "MMIMAINMENU_GetStaticMenuList",
+      "signature": "void *MMIMAINMENU_GetStaticMenuList(void)",
+      "category": "mainmenu",
+      "notes": "mmi_mainmenu_data.c @ 0x8839fdcc"
+    },
+    {
+      "addr": "0x883e53b4",
+      "call_addr": "0x883e53b5",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterCallLogs",
+      "signature": "void MMIMAINMENU_EnterCallLogs(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[0] Call logs"
+    },
+    {
+      "addr": "0x883e53a8",
+      "call_addr": "0x883e53a9",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterCalendar",
+      "signature": "void MMIMAINMENU_EnterCalendar(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[1] Calendar"
+    },
+    {
+      "addr": "0x883e53b8",
+      "call_addr": "0x883e53b9",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterContacts",
+      "signature": "void MMIMAINMENU_EnterContacts(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[2] Contacts"
+    },
+    {
+      "addr": "0x883e53cc",
+      "call_addr": "0x883e53cd",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterSettings",
+      "signature": "void MMIMAINMENU_EnterSettings(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[3] Settings"
+    },
+    {
+      "addr": "0x883e53c0",
+      "call_addr": "0x883e53c1",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterMultimedia",
+      "signature": "void MMIMAINMENU_EnterMultimedia(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[4] Multimedia"
+    },
+    {
+      "addr": "0x883e53b0",
+      "call_addr": "0x883e53b1",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterMessages",
+      "signature": "void MMIMAINMENU_EnterMessages(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[5] Messages"
+    },
+    {
+      "addr": "0x883e53bc",
+      "call_addr": "0x883e53bd",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterProfiles",
+      "signature": "void MMIMAINMENU_EnterProfiles(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[6] Profiles"
+    },
+    {
+      "addr": "0x883e53c8",
+      "call_addr": "0x883e53c9",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterAlarm",
+      "signature": "void MMIMAINMENU_EnterAlarm(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[7] Alarm"
+    },
+    {
+      "addr": "0x883e53c4",
+      "call_addr": "0x883e53c5",
+      "mode": "thumb",
+      "macro": "",
+      "name": "MMIMAINMENU_EnterTools",
+      "signature": "void MMIMAINMENU_EnterTools(uint32 p1, uint32 p2)",
+      "category": "mainmenu",
+      "notes": "Stock MainMenu[8] Tools"
+    },
+    {
+      "addr": "0x883345e8",
+      "call_addr": "0x883345e9",
+      "mode": "thumb",
+      "macro": "sdk_GUILCD_GetPixelFormat",
+      "name": "GUILCD_GetPixelFormat",
+      "signature": "uint32 GUILCD_GetPixelFormat(const GUI_LCD_DEV_INFO *dev)",
+      "category": "gfx",
+      "notes": "V09=0x88090c18; fmt==0||fmt==9 -> ARGB8888, else RGB565 (verif. V05/V09)"
+    },
+    {
+      "addr": "0x880ad228",
+      "call_addr": "0x880ad229",
+      "mode": "thumb",
+      "macro": "sdk_GUILCD_GetLayerInfo",
+      "name": "GUILCD_GetLayerInfo",
+      "signature": "uint32 GUILCD_GetLayerInfo(const GUI_LCD_DEV_INFO *dev, uint32 *stride, uint32 *w, uint32 *h, void **fb)",
+      "category": "gfx",
+      "notes": "V09=0x88b4bd2c; stride in pixels (240)"
+    },
+    {
+      "addr": "0x8837814c",
+      "call_addr": "0x8837814d",
+      "mode": "thumb",
+      "macro": "sdk_GUISTR_STYLE_Init",
+      "name": "GUISTR_STYLE_Init",
+      "signature": "void GUISTR_STYLE_Init(GUISTR_STYLE_T *st, uint32 align, uint32 font, uint16 color565)",
+      "category": "gfx",
+      "notes": "V09=0x8833c680; sets font@+0, align@+8, color@+4"
+    },
+    {
+      "addr": "0x885eb746",
+      "call_addr": "0x885eb747",
+      "mode": "thumb",
+      "macro": "sdk_GUISTR_LineBreak",
+      "name": "GUISTR_LineBreak",
+      "signature": "uint32 GUISTR_LineBreak(const GUISTR_STYLE_T *st, const wchar *wstr, uint16 len, uint32 state, uint32 max_px, uint16 *out_chars, uint16 *out_px, uint32 word_wrap)",
+      "category": "gfx",
+      "notes": "V09=0x880b7202"
+    },
+    {
+      "addr": "0x88aa9f8c",
+      "call_addr": "0x88aa9f8d",
+      "mode": "thumb",
+      "macro": "sdk_MMIDEFAULT_TurnOnBackLight",
+      "name": "MMIDEFAULT_TurnOnBackLight",
+      "signature": "void MMIDEFAULT_TurnOnBackLight(void)",
+      "category": "power",
+      "notes": "V09=0x885f449c"
+    },
+    {
+      "addr": "0x88aa9fde",
+      "call_addr": "0x88aa9fdf",
+      "mode": "thumb",
+      "macro": "sdk_MMIDEFAULT_AllowTurnOffBackLight",
+      "name": "MMIDEFAULT_AllowTurnOffBackLight",
+      "signature": "void MMIDEFAULT_AllowTurnOffBackLight(uint32 allow)",
+      "category": "power",
+      "notes": "V09=0x885f44ee; re-enable allow=1 on MSG_CLOSE_WINDOW/MSG_LOSE_FOCUS"
+    },
+    {
+      "addr": "0x885fab84",
+      "call_addr": "0x885fab85",
+      "mode": "thumb",
+      "macro": "sdk_MMI_GetLabelTextByLang",
+      "name": "MMI_GetLabelTextByLang",
+      "signature": "uint32 MMI_GetLabelTextByLang(uint32 label_id, MMI_STRING_T *out)",
+      "category": "res",
+      "notes": "V09=0x88b50ce8; label_id=0x40000019 detects UI language (0x0590..0x05FF=Hebrew)"
+    },
+    {
+      "addr": "0x885b3620",
+      "call_addr": "0x885b3621",
+      "mode": "thumb",
+      "macro": "sdk_GUIWIN_SetTitleDisplay",
+      "name": "GUIWIN_SetTitleDisplay",
+      "signature": "void GUIWIN_SetTitleDisplay(uint32 win_id, uint32 state)",
+      "category": "mmk",
+      "notes": "V09=0x88b4a60c->0x88b6c1cc; r0 must be MMI_WIN_ID_T"
+    },
+    {
+      "addr": "0x885b3652",
+      "call_addr": "0x885b3653",
+      "mode": "thumb",
+      "macro": "sdk_GUIWIN_SetSoftkeyDisplay",
+      "name": "GUIWIN_SetSoftkeyDisplay",
+      "signature": "void GUIWIN_SetSoftkeyDisplay(uint32 win_id, uint32 a, uint32 b)",
+      "category": "mmk",
+      "notes": "V09=0x88b4a610->0x88b6c1fe; r0 must be MMI_WIN_ID_T"
+    },
+    {
+      "addr": "0x885b36ae",
+      "call_addr": "0x885b36af",
+      "mode": "thumb",
+      "macro": "sdk_GUIWIN_SetStbState",
+      "name": "GUIWIN_SetStbState",
+      "signature": "void GUIWIN_SetStbState(uint32 win_id)",
+      "category": "mmk",
+      "notes": "V09=0x88b4a670->0x88b6c25a; r0 must be MMI_WIN_ID_T"
+    },
+    {
+      "addr": "0x88351c12",
+      "call_addr": "0x88351c13",
+      "mode": "thumb",
+      "macro": "sdk_SFS_CreateFileInternal",
+      "name": "SFS_CreateFileInternal",
+      "signature": "uint32 SFS_CreateFileInternal(const wchar *wpath, uint32 mode, uint32 share, uint32 attr)",
+      "category": "sfs",
+      "notes": "V09=0x885d4402; 4 args (0x31=read_exist, 0x22=write_create); D:\\ or E:\\ only, never C:\\ or boot"
+    },
+    {
+      "addr": "0x88351dc4",
+      "call_addr": "0x88351dc5",
+      "mode": "thumb",
+      "macro": "sdk_SFS_CreateDirectory",
+      "name": "SFS_CreateDirectory",
+      "signature": "uint32 SFS_CreateDirectory(const wchar *wpath, void *ovl)",
+      "category": "sfs",
+      "notes": "V09=0x885d45b4"
+    },
+    {
+      "addr": "0x88351ea6",
+      "call_addr": "0x88351ea7",
+      "mode": "thumb",
+      "macro": "sdk_SFS_DeleteFileInternal",
+      "name": "SFS_DeleteFileInternal",
+      "signature": "uint32 SFS_DeleteFileInternal(const wchar *wpath, void *ovl)",
+      "category": "sfs",
+      "notes": "V09=0x885d4696"
+    },
+    {
+      "addr": "0x8835265e",
+      "call_addr": "0x8835265f",
+      "mode": "thumb",
+      "macro": "sdk_SFS_ReadFileInternal",
+      "name": "SFS_ReadFileInternal",
+      "signature": "uint32 SFS_ReadFileInternal(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ovl)",
+      "category": "sfs",
+      "notes": "V09=0x885d4e4e"
+    },
+    {
+      "addr": "0x883526b6",
+      "call_addr": "0x883526b7",
+      "mode": "thumb",
+      "macro": "sdk_SFS_WriteFileInternal",
+      "name": "SFS_WriteFileInternal",
+      "signature": "uint32 SFS_WriteFileInternal(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ovl)",
+      "category": "sfs",
+      "notes": "V09=0x885d4ea6"
+    },
+    {
+      "addr": "0x8835274a",
+      "call_addr": "0x8835274b",
+      "mode": "thumb",
+      "macro": "sdk_SFS_SetFilePointerInternal",
+      "name": "SFS_SetFilePointerInternal",
+      "signature": "uint32 SFS_SetFilePointerInternal(uint32 h, int64 offset, uint32 origin)",
+      "category": "sfs",
+      "notes": "V09=0x885d4f3a; int64 offset in r2:r3, origin in [sp]"
+    },
+    {
+      "addr": "0x88352816",
+      "call_addr": "0x88352817",
+      "mode": "thumb",
+      "macro": "sdk_SFS_GetFileSizeInternal",
+      "name": "SFS_GetFileSizeInternal",
+      "signature": "uint32 SFS_GetFileSizeInternal(uint32 h, uint32 *size_out)",
+      "category": "sfs",
+      "notes": "V09=0x885d5006"
+    },
+    {
+      "addr": "0x88352850",
+      "call_addr": "0x88352851",
+      "mode": "thumb",
+      "macro": "sdk_SFS_FindFirstFile",
+      "name": "SFS_FindFirstFile",
+      "signature": "uint32 SFS_FindFirstFile(const wchar *pattern, SFS_FIND_DATA_T *fd)",
+      "category": "sfs",
+      "notes": "V09=0x885d5040; uses 0x264B stack internally -> keep SFS_FIND_DATA_T on heap"
+    },
+    {
+      "addr": "0x88352b50",
+      "call_addr": "0x88352b51",
+      "mode": "thumb",
+      "macro": "sdk_SFS_FindNextFile",
+      "name": "SFS_FindNextFile",
+      "signature": "uint32 SFS_FindNextFile(uint32 h, SFS_FIND_DATA_T *fd)",
+      "category": "sfs",
+      "notes": "V09=0x885d5340; uses 0x254B stack internally"
+    },
+    {
+      "addr": "0x88352b8e",
+      "call_addr": "0x88352b8f",
+      "mode": "thumb",
+      "macro": "sdk_SFS_FindClose",
+      "name": "SFS_FindClose",
+      "signature": "uint32 SFS_FindClose(uint32 h)",
+      "category": "sfs",
+      "notes": "V09=0x885d537e"
+    },
+    {
+      "addr": "0x885e84ce",
+      "call_addr": "0x885e84cf",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_GetAutoSignatureStatus",
+      "name": "MMISMS_GetAutoSignatureStatus",
+      "signature": "uint32 MMISMS_GetAutoSignatureStatus(void)",
+      "category": "sms_mmi",
+      "notes": "V09=0x885ee7f6"
+    },
+    {
+      "addr": "0x885e8516",
+      "call_addr": "0x885e8517",
+      "mode": "thumb",
+      "macro": "sdk_MMISMS_SetAutoSignature",
+      "name": "MMISMS_SetAutoSignature",
+      "signature": "uint32 MMISMS_SetAutoSignature(const wchar *wstr)",
+      "category": "sms_mmi",
+      "notes": "V09=0x885ee83e; writes NV 0x00070016"
+    }
+  ],
+  "forbidden_apis": [
+    {
+      "addr": "0x8835a992",
+      "name": "MMK_DispatchWinMsg / DispatchToFocusWin",
+      "reason": "Calling inside a WinProc causes infinite recursion and stack overflow reboot on key press",
+      "replacement": "Return 0u from WinProc for unhandled messages"
+    },
+    {
+      "addr": "0x88b337ba",
+      "name": "MMIPUB_AlertWinMsg (wrongly used as DefaultWin)",
+      "reason": "Corrupts non-PubWin windows when invoked as default window handler",
+      "replacement": "Return 0u from WinProc"
+    },
+    {
+      "addr": "0x88064d20",
+      "name": "Mid-function IM_GetType (+6 bytes past entry)",
+      "reason": "Skips prologue, corrupts registers/stack",
+      "replacement": "sdk_IM_GetType (0x88064d1b)"
+    },
+    {
+      "addr": "0x885fa0b2",
+      "name": "MMK_GetFirstAppletHandle (mistaken for StartTimer)",
+      "reason": "Not a timer creation API",
+      "replacement": "sdk_MMK_StartWinTimer (0x88b29c5d)"
+    },
+    {
+      "addr": "0x883893be",
+      "name": "Unrelated SMSC 1-byte helper (mistaken for ClearUnreadFlag)",
+      "reason": "Corrupts unrelated state",
+      "replacement": "Update MMISMS_STATE_T.flag directly and call sdk_MNSMS_UpdateSmsStatus / sdk_UpdateSmsIcon"
+    },
+    {
+      "addr": "0x887e5c26",
+      "name": "GUIAPICTRL_GetVisible (mistaken for SetBothRect)",
+      "reason": "Wrong function signature and semantics",
+      "replacement": "sdk_GUIAPICTRL_SetBothRect (0x887e5c41)"
+    },
+    {
+      "addr": "0x88351cf2",
+      "name": "SFS_CreateFile",
+      "reason": "Calling SFS at boot or MSG_OPEN_WINDOW triggers watchdog/freeze on Stock V05",
+      "replacement": "Use MMINV_Read/Write or heap SmsV2Runtime"
+    },
+    {
+      "addr": "0x88b294b0",
+      "name": "MMK_GetWinNodeByH",
+      "reason": "Can trigger SCI_ASSERT on dynamic/custom windows",
+      "replacement": "Avoid EnableWinKeyFirst; pass explicit handles"
+    },
+    {
+      "addr": "0x88b31c02",
+      "name": "MMK_GetWinLcdDev",
+      "reason": "Not needed and assert-prone",
+      "replacement": "Use GUI_LCD_DEV_INFO dev = {0, 0}"
+    },
+    {
+      "addr": "0x885eb618",
+      "name": "GUISTR_DrawTextByOffset",
+      "reason": "Incompatible struct/arg ABI in Stock V05",
+      "replacement": "sdk_GUISTR_DrawTextInRect (0x885eb3db)"
+    },
+    {
+      "addr": "0x8833416a",
+      "name": "MMITHEME_UpdateRect",
+      "reason": "Use StoreUpdateRect instead",
+      "replacement": "sdk_StoreUpdateRect (0x88ad21cd)"
+    },
+    {
+      "addr": "0x88b3c686",
+      "name": "Stock crasher inside New SMS Alert Leer",
+      "reason": "Stock bug crashes when opening alert Leer",
+      "replacement": "Hooked at 0x885C88E2 -> sms_v2_hook_alert_read"
+    }
+  ],
+  "structs": {
+    "GUISTR_STYLE_T": {
+      "size": 44,
+      "hex_size": "0x2c",
+      "verified_at": "0x885e92b4..0x885e92e2",
+      "critical_fields": {
+        "font": "+0x00 (uint32, px height 10..200)",
+        "font_color": "+0x04 (uint16 RGB565! NOT RGB888)",
+        "align": "+0x08 (uint32: 0=left, 1=right, 2=center)",
+        "effect": "+0x0c (uint32)",
+        "edge_color": "+0x10 (uint16)",
+        "bg_color": "+0x12 (uint16)",
+        "line_space": "+0x14 (uint16)",
+        "char_space": "+0x16 (uint16)"
+      }
+    },
+    "GUIEDIT_INIT_DATA_T": {
+      "size": 28,
+      "hex_size": "0x1c",
+      "verified_at": "0x88058cac & 0x88b4d114",
+      "critical_fields": {
+        "add_data": "+0x00 (uint16, 0)",
+        "str_max_len": "+0x02 (uint16)",
+        "both_rect": "+0x04..+0x13 (GUI_BOTH_RECT_T, 16 B)",
+        "type": "+0x14 (uint32, MUST be GUIEDIT_TYPE_TEXT=1 -> remaps 0x3e8 to 0x40b)",
+        "pad18": "+0x18 (uint32, 0)"
+      }
+    },
+    "CTRLBASEEDIT_OBJ_T": {
+      "size": 0,
+      "verified_at": "Stock V05 CTRLBASEEDIT",
+      "critical_fields": {
+        "im_ctrl_handle": "+0x88 (uint32 IM handle for sdk_IM_GetType / sdk_IM_GetMethod)"
+      }
+    },
+    "MMI_CONTROL_CREATE_T": {
+      "size": 24,
+      "hex_size": "0x18",
+      "verified_at": "0x88b63078",
+      "critical_fields": {
+        "ctrl_id": "+0x00 (uint32)",
+        "guid": "+0x04 (uint32, SPRD_GUI_TEXTEDIT_ID=0x3e8)",
+        "parent_win_handle": "+0x08 (uint32)",
+        "parent_ctrl_handle": "+0x0c (uint32, 0)",
+        "init_data_ptr": "+0x10 (void *)",
+        "is_active": "+0x14 (uint32)"
+      }
+    },
+    "MMISMS_STATE_T": {
+      "size": 116,
+      "hex_size": "0x74",
+      "verified_at": "0x88389050 & 0x88af7c53",
+      "critical_fields": {
+        "time": "+0x04 (uint32 sec)",
+        "record_id": "+0x08 (uint16)",
+        "flag": "+0x0c (uint32: storage[1:0], mo_mt[6:3], is_ucs2[7], box[11:9], dual_sys)",
+        "addr_raw": "+0x10..0x39 (42 B: [0]=bcd_len, [1]=ton, [2..]=bcd_digits)",
+        "preview_len": "+0x3a (uint8, <=28 bytes)",
+        "preview": "+0x3c..0x57 (wchar[14])",
+        "longsms_seq": "+0x5a (uint16)",
+        "longsms_max": "+0x5c (uint8)",
+        "longsms_cur": "+0x5d (uint8)",
+        "next_ptr": "+0x60 (MMISMS_STATE_T *)",
+        "longsms_next": "+0x70 (MMISMS_STATE_T *)"
+      }
+    },
+    "MMI_TM_T": {
+      "size": 24,
+      "hex_size": "0x18",
+      "verified_at": "0x880c37c6",
+      "critical_fields": {
+        "tm_sec": "+0",
+        "tm_min": "+1",
+        "tm_hour": "+2",
+        "tm_mday": "+3",
+        "tm_mon": "+4",
+        "tm_wday": "+5",
+        "tm_year": "+8 (uint16)"
+      }
+    },
+    "SFS_FIND_DATA_T": {
+      "size": 556,
+      "hex_size": "0x22c",
+      "verified_at": "V09 0x8856e352 / V05 0x88352850",
+      "critical_fields": {
+        "attr": "+0x14 (uint16 0x10=dir)",
+        "length": "+0x18 (uint32)",
+        "name": "+0x1c (wchar[256])",
+        "short_name": "+0x21c (uint8[16])"
+      }
+    },
+    "GUIMENU_GROUP_T": {
+      "size": 28,
+      "hex_size": "0x1c",
+      "verified_at": "V09 0x88140478..0x881404ac",
+      "critical_fields": {
+        "item_ptr": "+0x00 (MMI_MENU_ITEM_T* 40B)",
+        "style": "+0x04 (uint32)",
+        "title_text_id": "+0x08 (uint32)",
+        "icons": "+0x0c..+0x14 (uint32[3])",
+        "item_count": "+0x18 (uint32)"
+      }
+    }
+  },
+  "messages_and_keys": {
+    "window_messages": {
+      "MSG_TIMER": "0xF020",
+      "MSG_OPEN_WINDOW": "0xF021",
+      "MSG_CLOSE_WINDOW": "0xF022",
+      "MSG_LOSE_FOCUS": "0xF023",
+      "MSG_GET_FOCUS": "0xF024",
+      "MSG_FULL_PAINT": "0xF025",
+      "MSG_CTL_GET_ACTIVE": "0xF032",
+      "MSG_CTL_LOSE_ACTIVE": "0xF033",
+      "MSG_CTL_PAINT": "0xF035",
+      "MSG_NOTIFY_OK_ALT": "0xE000",
+      "MSG_NOTIFY_OK": "0xE001",
+      "MSG_NOTIFY_CANCEL": "0xE002",
+      "MSG_NOTIFY_MIDSK": "0xE004",
+      "MSG_EDIT_UPDATE": "0xE030",
+      "MSG_EDIT_MAXTEXT": "0xE031",
+      "MSG_EDIT_IMSYNC": "0xE093"
+    },
+    "key_bases": {
+      "MSG_KEYDOWN_BASE": "0xFA00",
+      "MSG_KEYUP_BASE": "0xFB00",
+      "MSG_KEYLONG_BASE": "0xFC00",
+      "MSG_KEYPRESSUP_BASE": "0xFD00",
+      "MSG_KEYREPEAT_BASE": "0xFE00"
+    },
+    "keys": {
+      "KEY_UP": "0x01",
+      "KEY_DOWN": "0x02",
+      "KEY_LEFT": "0x03",
+      "KEY_RIGHT": "0x04",
+      "KEY_GREEN": "0x05",
+      "KEY_1": "0x08",
+      "KEY_2": "0x09",
+      "KEY_3": "0x0A",
+      "KEY_4": "0x0B",
+      "KEY_5": "0x0C",
+      "KEY_6": "0x0D",
+      "KEY_7": "0x0E",
+      "KEY_8": "0x0F",
+      "KEY_9": "0x10",
+      "KEY_STAR": "0x11",
+      "KEY_0": "0x12",
+      "KEY_HASH": "0x13",
+      "KEY_OK": "0x16",
+      "KEY_CANCEL": "0x17",
+      "KEY_RED": "0x18",
+      "KEY_WEB": "0x1B"
+    }
+  },
+  "window_id_registry": {
+    "safe_module_prefix": "0x003E",
+    "reason": "MMI_GetWinIdName (0x885FA9B6 / 0x8843A602) crashes with OOB read on 0x00070F13..0x00070F16; module 0x3E has NULL table pointer.",
+    "allocated": {
+      "0x003E0001": "WIN_SMSV2_LIST",
+      "0x003E0002": "WIN_SMSV2_OPTIONS",
+      "0x003E0003": "WIN_SMSV2_THREAD",
+      "0x003E0004": "WIN_SMSV2_COMPOSE",
+      "0x003E0005": "WIN_SMSV2_SETTINGS",
+      "0x003E0006": "WIN_SMSV2_DIALOG",
+      "0x003E0010": "CTRL_SMSV2_THREAD_EDIT",
+      "0x003E0011": "CTRL_SMSV2_COMPOSE_TO",
+      "0x003E0012": "CTRL_SMSV2_COMPOSE_BODY",
+      "0x003E0013": "CTRL_SMSV2_SEARCH_EDIT",
+      "0x003E0100": "WIN_DEMO_S30_MAIN",
+      "0x003E0108": "CTRL_DEMO_S30_EDIT",
+      "0x003E0110": "WIN_HEBREW_CAL_MAIN",
+      "0x003E0118": "CTRL_HEBREW_CAL_EDIT",
+      "0x003E0120": "WIN_ZMANIM_MAIN",
+      "0x003E0128": "CTRL_ZMANIM_EDIT"
+    },
+    "future_apps_range": "0x003E0100..0x003E0FFF"
+  },
+  "mmi_res_slots": {
+    "palette_offset": "0x3411D8",
+    "palette_stride": 8,
+    "palette_count": 55,
+    "boot_logo_offset": "0xB08234",
+    "boot_logo_max_bytes": 11694,
+    "key_mod0_slots": {
+      "30": "IMAGE_COMMON_SELECTED_BAR (1x144 sabm solid)",
+      "33": "IMAGE_STATUS_BAR (1x18 sabm solid)",
+      "34": "IMAGE_IDLE_STATUS_BAR (1x18 sabm solid)",
+      "35": "IMAGE_TITLE_BAR_ALT (240x32 BMP 0x1003)",
+      "36": "IMAGE_TITLE_BAR (240x32 BMP 0x1003)",
+      "37": "IMAGE_TITLE_BAR2 (1x72 sabm solid)",
+      "52..57": "Battery icons",
+      "107..112": "Signal icons",
+      "120..132": "Idle big clock digits (40x53 ABMR)",
+      "164": "IMAGE_IDLE_KEYLOCK_TIME_BG",
+      "167": "IMAGE_IDLE_KEYLOCK_TIPS_BG",
+      "168..180": "Keylock clock digits (25x34 ABMR)",
+      "188": "IMAGE_MAINMENU_ITEM_TEXT_BG",
+      "189..222": "MainMenu 60x60 & 48x48 icons",
+      "217": "IMAGE_MAINMENU_ICON_SELECT",
+      "225..244": "List 24x24 radio/check sprites",
+      "269..274": "PopMenu/PubWin 9-slice cards",
+      "283": "IMAGE_PUBWIN_BG",
+      "345": "IMAGE_SOFTKEY_BG",
+      "410": "240x320 sabm background",
+      "411": "IMAGE_THEME_BG (240x320 ABMR)",
+      "189": "MainMenu Hebrew Calendar 60x60 ABMR icon (0x400000be, unused in Stock V05)",
+      "196": "MainMenu Zmanim 60x60 ABMR icon (0x400000c5, unused in Stock V05)"
+    }
+  },
+  "protected_patches": {
+    "no_pdp_firewall": {
+      "addr": "0x88B093FE",
+      "rule": "NEVER apply V5/V6 PDP firewall; bytes at 0x88B093FE..+16 must match Stock V05."
+    },
+    "hook_sites_user_image": [
+      "0x8801BD34",
+      "0x885e7d20",
+      "0x88aae3a6",
+      "0x88aae470",
+      "0x88aae3f8",
+      "0x88aae422",
+      "0x88b3d910",
+      "0x885e8f2c",
+      "0x88b3e6f4",
+      "0x88b5b93e",
+      "0x88b5bd32",
+      "0x885e80a2",
+      "0x885e80b2",
+      "0x885e80c0",
+      "0x8836f6d2",
+      "0x88388d08",
+      "0x8838b124",
+      "0x880c0f66",
+      "0x88388ff0",
+      "0x88390930",
+      "0x883909ac",
+      "0x885c88e2",
+      "0x885c8b82",
+      "0x8839fcde",
+      "0x8839fdd8",
+      "0x8839fe40",
+      "0x88bc90a6"
+    ],
+    "preserved_patch_groups": [
+      "K1-K8 (Kosher removals: FM/Games/Browser/MMS + Idle Right->Messages + Keylock pad)",
+      "V1-V4 (Argentina VoLTE + 26 MCC 722 APNs; NO V5/V6)",
+      "B1-B3 (Spanish default + silent boot/shutdown)",
+      "F1 (Font scaler @ 0x8801BD34)",
+      "L1 (13 compact list styles)",
+      "T1, T3 (In-place ES strings, compact title bar)",
+      "I1-I4 (Spanish + Hebrew only, # English toggle ASCII)",
+      "N1-N5 (Dark theme contrast fixes in PopMenu/MainMenu/PubWin/List/Label/Edit)"
+    ]
+  },
+  "discoveries_log": [
+    {
+      "date": "2026-12-03",
+      "category": "baseline",
+      "summary": "Catalogo inicial Fase 1 poblado con ABI Stock V05 verificado, 12 direcciones prohibidas, 55 slots de paleta, 23 sitios de hook y registro WIN_ID 0x003Exxxx."
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0100 = WIN_DEMO_S30_MAIN"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0108 = CTRL_DEMO_S30_EDIT"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:phonebook",
+      "summary": "Added MMISMS_SaveNumToPB @ 0x88389410"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_GetStaticItemData @ 0x8839fcc8"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_GetStaticMenuList @ 0x8839fdcc"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterCallLogs @ 0x883e53b4"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterCalendar @ 0x883e53a8"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterContacts @ 0x883e53b8"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterSettings @ 0x883e53cc"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterMultimedia @ 0x883e53c0"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterMessages @ 0x883e53b0"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterProfiles @ 0x883e53bc"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterAlarm @ 0x883e53c8"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "api:mainmenu",
+      "summary": "Added MMIMAINMENU_EnterTools @ 0x883e53c4"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "res_slot",
+      "summary": "Documented slot 189: MainMenu Hebrew Calendar 60x60 ABMR icon (0x400000be, unused in Stock V05)"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "res_slot",
+      "summary": "Documented slot 196: MainMenu Zmanim 60x60 ABMR icon (0x400000c5, unused in Stock V05)"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0110 = WIN_HEBREW_CAL_MAIN"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0118 = CTRL_HEBREW_CAL_EDIT"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0120 = WIN_ZMANIM_MAIN"
+    },
+    {
+      "date": "2026-12-03",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0128 = CTRL_ZMANIM_EDIT"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:gfx",
+      "summary": "Added GUILCD_GetPixelFormat @ 0x883345e8"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:gfx",
+      "summary": "Added GUILCD_GetLayerInfo @ 0x880ad228"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:gfx",
+      "summary": "Added GUISTR_STYLE_Init @ 0x8837814c"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:gfx",
+      "summary": "Added GUISTR_LineBreak @ 0x885eb746"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:power",
+      "summary": "Added MMIDEFAULT_TurnOnBackLight @ 0x88aa9f8c"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:power",
+      "summary": "Added MMIDEFAULT_AllowTurnOffBackLight @ 0x88aa9fde"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:res",
+      "summary": "Added MMI_GetLabelTextByLang @ 0x885fab84"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:mmk",
+      "summary": "Added GUIWIN_SetTitleDisplay @ 0x885b3620"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:mmk",
+      "summary": "Added GUIWIN_SetSoftkeyDisplay @ 0x885b3652"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:mmk",
+      "summary": "Added GUIWIN_SetStbState @ 0x885b36ae"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_CreateFileInternal @ 0x88351c12"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_CreateDirectory @ 0x88351dc4"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_DeleteFileInternal @ 0x88351ea6"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_ReadFileInternal @ 0x8835265e"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_WriteFileInternal @ 0x883526b6"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_SetFilePointerInternal @ 0x8835274a"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_GetFileSizeInternal @ 0x88352816"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_FindFirstFile @ 0x88352850"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_FindNextFile @ 0x88352b50"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sfs",
+      "summary": "Added SFS_FindClose @ 0x88352b8e"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sms_mmi",
+      "summary": "Added MMISMS_GetAutoSignatureStatus @ 0x885e84ce"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "api:sms_mmi",
+      "summary": "Added MMISMS_SetAutoSignature @ 0x885e8516"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "struct",
+      "summary": "Cataloged struct SFS_FIND_DATA_T (556 B)"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "struct",
+      "summary": "Cataloged struct GUIMENU_GROUP_T (28 B)"
+    },
+    {
+      "date": "2026-12-15",
+      "category": "external_audit",
+      "summary": "Audited ASDFG0537701349/mocor-native-suite (commit 2c953ec, copied to 99_NO_FLASHEAR_DESARROLLO/referencia_mocor_native_suite). Confirmed 22 V05<->V09 APIs, -mno-unaligned-access + .data/.bss==0 discipline, SFS_FIND_DATA_T=0x22C, GUILCD_GetPixelFormat (ARGB8888 vs RGB565), and 8 upstream bugs to avoid: skill/mocor_api.h wrong MMK_SendMsg(0x88365EE9) and swapped SFS_CloseFile/GetFileSize; swapped MSG_FULL_PAINT(0xF024)/MSG_GET_FOCUS(0xF025); wrong KEY_0(0x07)/KEY_HASH(0x12)/KEY_LSK(0x05); LCD_DEV_MAIN(0x88F0E68C) OOB in stock V09; stale ../epub_reader_v2 include; zstd g_debuglevel .bss without -DZSTD_LINUX_KERNEL; zim_reader stack frames up to 4108 B (load_bookmarks) and epub doc_ole_open 580 B; cave collisions with ROM#2 JVM2+jar_lock."
+    }
+  ]
+}

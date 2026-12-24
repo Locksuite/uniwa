@@ -1,0 +1,40 @@
+# ==============================================================================
+# UNIWA V2000 (MOCOR 20A) — .gitignore
+# Excludes personal NV/IMEI backups, >100MB toolchains, zip bundles,
+# extracted ROM dumps, and compiled firmware blobs (.pac / large .bin).
+# ==============================================================================
+
+# Personal device backup (contains IMEI/NV calibration — NEVER commit to public repo)
+03_MI_BACKUP_CELULAR/
+
+# Large archive bundles
+/*.zip
+99_NO_FLASHEAR_DESARROLLO/tools/
+99_NO_FLASHEAR_DESARROLLO/scratch/arm-gcc/
+99_NO_FLASHEAR_DESARROLLO/scratch/arm-gcc.zip
+99_NO_FLASHEAR_DESARROLLO/scratch/fw_b28b/
+99_NO_FLASHEAR_DESARROLLO/scratch/fw_kosher/
+
+# Huge ROM comparison dumps & reference binaries
+99_NO_FLASHEAR_DESARROLLO/herramientas_analisis/comparativa_roms_2026/
+99_NO_FLASHEAR_DESARROLLO/archivo_roms_anteriores/
+99_NO_FLASHEAR_DESARROLLO/kosher_referencia/
+99_NO_FLASHEAR_DESARROLLO/v2000_kosher_build/
+
+# Firmware .pac images and large built images (upload via GitHub Releases if needed)
+*.pac
+01_FLASHEAR_AQUI/
+02_BACKUP_STOCK_V05/
+05_ROM_LISTA_PARA_FLASHEAR/
+99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/out/*.bin
+99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/out/*.elf
+99_NO_FLASHEAR_DESARROLLO/v2000_g3_ar/out/
+99_NO_FLASHEAR_DESARROLLO/v2000_g3_ar_java/out/
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+*.log

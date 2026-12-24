@@ -1,0 +1,43 @@
+{
+  "apps": [
+    {
+      "name": "demo_s30",
+      "title": "Nokia UI Demo",
+      "win_id": "0x003E0100",
+      "ctrl_id": "0x003E0108",
+      "win_name": "WIN_DEMO_S30_MAIN",
+      "ctrl_name": "CTRL_DEMO_S30_EDIT",
+      "header": "apps/demo_s30/demo_s30.h",
+      "source": "apps/demo_s30/demo_s30.c",
+      "include_dir": "apps/demo_s30",
+      "entry_symbol": "demo_s30_open",
+      "enabled": true
+    },
+    {
+      "name": "hebrew_cal",
+      "title": "Cal. Hebreo",
+      "win_id": "0x003E0110",
+      "ctrl_id": "0x003E0118",
+      "win_name": "WIN_HEBREW_CAL_MAIN",
+      "ctrl_name": "CTRL_HEBREW_CAL_EDIT",
+      "header": "apps/hebrew_cal/hebrew_cal.h",
+      "source": "apps/hebrew_cal/hebrew_cal.c",
+      "include_dir": "apps/hebrew_cal",
+      "entry_symbol": "hebrew_cal_open",
+      "enabled": true
+    },
+    {
+      "name": "zmanim",
+      "title": "Zmanim",
+      "win_id": "0x003E0120",
+      "ctrl_id": "0x003E0128",
+      "win_name": "WIN_ZMANIM_MAIN",
+      "ctrl_name": "CTRL_ZMANIM_EDIT",
+      "header": "apps/zmanim/zmanim.h",
+      "source": "apps/zmanim/zmanim.c",
+      "include_dir": "apps/zmanim",
+      "entry_symbol": "zmanim_open",
+      "enabled": true
+    }
+  ]
+}

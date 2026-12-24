@@ -1,0 +1,19 @@
+#ifndef {{APP_UPPER}}_H
+#define {{APP_UPPER}}_H
+
+#include "nokia_ui.h"
+
+/* =========================================================================
+ * {{APP_TITLE}} — MOCOR 20A App Module (Safe 0x003E0100+ Window ID)
+ * Zero .data / zero .bss / heap-on-demand / stack <= 512 B compliant.
+ * ========================================================================= */
+
+#define WIN_{{APP_UPPER}}_MAIN   {{WIN_MAIN_HEX}}u
+#define WIN_ID_{{APP_UPPER}}_MAIN MMI_WIN_ID(WIN_{{APP_UPPER}}_MAIN)
+
+#define CTRL_{{APP_UPPER}}_EDIT  {{CTRL_EDIT_HEX}}u
+
+void  {{APP_SNAKE}}_open(void);
+uint8 {{APP_SNAKE}}_is_open(void);
+
+#endif /* {{APP_UPPER}}_H */
