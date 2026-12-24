@@ -2,6 +2,7 @@
 #define SMS_V2_H
 
 #include "nokia_ui.h"
+#include "sms_v2_voice.h"
 
 /* =========================================================================
  * Nokia Series 30+ (2020-2024) Threaded SMS Architecture for UNIWA V2000
@@ -16,6 +17,7 @@
 #define WIN_SMSV2_COMPOSE  0x003E0004u
 #define WIN_SMSV2_SETTINGS 0x003E0005u
 #define WIN_SMSV2_DIALOG   0x003E0006u
+#define WIN_SMSV2_VOICE    0x003E0007u
 
 #define WIN_ID_SMSV2_LIST     MMI_WIN_ID(WIN_SMSV2_LIST)
 #define WIN_ID_SMSV2_OPTIONS  MMI_WIN_ID(WIN_SMSV2_OPTIONS)
@@ -23,6 +25,7 @@
 #define WIN_ID_SMSV2_COMPOSE  MMI_WIN_ID(WIN_SMSV2_COMPOSE)
 #define WIN_ID_SMSV2_SETTINGS MMI_WIN_ID(WIN_SMSV2_SETTINGS)
 #define WIN_ID_SMSV2_DIALOG   MMI_WIN_ID(WIN_SMSV2_DIALOG)
+#define WIN_ID_SMSV2_VOICE    MMI_WIN_ID(WIN_SMSV2_VOICE)
 
 /* Control IDs in safe unused module 0x3E */
 #define CTRL_SMSV2_THREAD_EDIT  0x003E0010u
@@ -37,6 +40,10 @@
 #define MSG_SMSV2_SEND_DONE    0xE902u
 #define MSG_SMSV2_PB_PICKED    0xE903u
 #define MSG_SMSV2_SIM_PICKED   0xE904u
+#define MSG_SMSV2_VOICE_TEXT   0xE905u  /* texto dictado listo para insertar (param = len) */
+
+/* Pulsacion larga de la tecla central (base y tecla verificadas en v2000_sdk.h) */
+#define MSG_KEYLONG_WEB        (MSG_KEYLONG_BASE | KEY_WEB)
 
 /* Fixed Screen Geometry (240x320) respecting native 18px Nokia StatusBar (y=0..17) */
 #define UI_STATUS_H NOKIA_STATUS_H
@@ -61,8 +68,16 @@
 #define SMSV2_PERSIST_MAGIC 0x53563231u /* 'SV21' */
 #define SMSV2_RTC_TAG_MAGIC 0x5254u     /* 'RT' in NV[0xC380+id] +0xc8..+0xc9 */
 
-#define SMSV2_MAX_THREADS     64u
-#define SMSV2_MAX_THREAD_MSGS 42u
+/* --- Capacidad "1500 en hilo" (v3) ---
+ * Indice compacto de TODOS los SMS (1500 ME + 200 SIM + 60 margen = 1760, igual que
+ * MMISMS_InitOrderList) y hasta 200 conversaciones. En RAM solo se decodifica una
+ * ventana de SMSV2_WIN_MSGS mensajes del hilo abierto; al subir/bajar se pagina. */
+#define SMSV2_INDEX_MAX       1760u
+#define SMSV2_MAX_THREADS     200u
+#define SMSV2_HASH_SLOTS      512u      /* potencia de 2, > 2 x SMSV2_MAX_THREADS */
+#define SMSV2_WIN_MSGS        20u       /* mensajes decodificados en RAM (ventana) */
+#define SMSV2_PAGE_MSGS       12u       /* paso de paginacion (solapa 8) */
+#define SMSV2_MAX_THREAD_MSGS SMSV2_WIN_MSGS
 #define SMSV2_MAX_MSG_CHARS   320u      /* Max decoded display chars per message */
 #define SMSV2_MAX_DRAFTS      12u
 #define SMSV2_DRAFT_CHARS     160u
@@ -122,21 +137,22 @@ _Static_assert(sizeof(SmsV2PersistNv) == 44, "SmsV2PersistNv must be exactly 44 
 typedef struct {
     char   key[SMSV2_KEY_MAX];       /* Normalized thread key */
     char   raw_num[SMSV2_NUM_MAX];   /* Representative raw number */
-    wchar  name[32];                 /* Resolved Phonebook name or empty */
-    uint8  name_len;
+    wchar  name[32];                 /* Resolved Phonebook name (lazy, see lazy_flags) */
+    wchar  preview[30];              /* Latest message preview (lazy, see lazy_flags) */
+    MMISMS_STATE_T *latest_node;     /* For live contact, preview & box refresh */
     uint32 last_time;                /* Effective local RTC timestamp */
     uint16 last_seq;
     uint16 total_msgs;
     uint16 unread_cnt;
+    uint16 preview_len;
+    uint8  name_len;
     uint8  last_sim;                 /* 0=SIM1, 1=SIM2 */
     uint8  last_mo_mt;               /* MMISMS_MO_MT_TYPE_E */
     uint8  has_failed;
     uint8  has_draft;
     uint8  selected;                 /* Multi-delete checkbox */
     uint8  is_orphan_draft;          /* "Sin destinatario" */
-    MMISMS_STATE_T *latest_node;     /* For live contact & box refresh */
-    wchar  preview[28];
-    uint16 preview_len;
+    uint8  lazy_flags;               /* bit0 = nombre resuelto, bit1 = preview resuelto */
 } SmsV2ThreadSummary;
 
 typedef struct {
@@ -148,6 +164,9 @@ typedef struct {
     uint8  status;       /* 0=ok, 1=sending, 2=delivered, 3=failed, 4=draft */
     uint8  part_count;
     uint8  body_full;    /* 1 if full body decoded/loaded */
+    uint8  day_break;    /* 1 = dibujar separador de fecha antes de esta burbuja */
+    uint8  _pad0;
+    uint16 h_cache;      /* alto medido en px (0 = sin medir) */
     uint32 time;         /* Effective local RTC timestamp */
     uint16 seq;          /* Monotonic tie-break */
     uint32 native_flag;
@@ -156,6 +175,34 @@ typedef struct {
     uint16 body_len;
     wchar  body[SMSV2_MAX_MSG_CHARS];
 } SmsV2Msg;
+
+#define SMSV2_LAZY_NAME    0x01u
+#define SMSV2_LAZY_PREVIEW 0x02u
+
+/* 16 B por SMS: indice compacto de todo el almacenamiento (ME + SIM) */
+typedef struct {
+    MMISMS_STATE_T *node;  /* +0  nodo MMISMS (cabeza del multiparte) */
+    uint32 time;           /* +4  hora efectiva RTC local */
+    uint16 seq;            /* +8  desempate monotono */
+    uint16 thread;         /* +10 id de conversacion (indice en store->threads) */
+    uint16 rec_id;         /* +12 */
+    uint8  mo_mt;          /* +14 */
+    uint8  flags;          /* +15 bit0-1 storage, bit2 SIM2 */
+} SmsV2IdxEnt;
+
+_Static_assert(sizeof(SmsV2IdxEnt) == 16, "SmsV2IdxEnt must be 16 bytes");
+
+/* Bloque grande en heap (~75 KB) reservado una sola vez, fuera de SmsV2Runtime */
+typedef struct {
+    SmsV2ThreadSummary threads[SMSV2_MAX_THREADS];
+    SmsV2IdxEnt        idx[SMSV2_INDEX_MAX];
+    uint16             list_order[SMSV2_MAX_THREADS]; /* orden visible (filtro + fecha) */
+    uint16             thread_msgs[SMSV2_INDEX_MAX];  /* SMS del hilo abierto, cronologico */
+    uint16             hash[SMSV2_HASH_SLOTS];        /* key -> thread_id + 1 */
+} SmsV2Store;
+
+/* Conversacion visible numero i de la lista (despues de filtro y orden por fecha) */
+#define SMSV2_LT(rt, i) ((rt)->threads[(rt)->list_order[(i)]])
 
 typedef struct {
     uint8  used;
@@ -208,9 +255,14 @@ typedef struct {
     /* Draft cache (in-RAM + native draft/SFS sync) */
     SmsV2Draft drafts[SMSV2_MAX_DRAFTS];
 
-    /* Conversation List State (Pantalla 1) */
-    SmsV2ThreadSummary threads[SMSV2_MAX_THREADS];
-    uint16 thread_count;
+    /* Conversation List State (Pantalla 1) - datos en SmsV2Store (heap) */
+    SmsV2Store         *store;
+    SmsV2ThreadSummary *threads;      /* = store->threads (todas las conversaciones) */
+    uint16             *list_order;   /* = store->list_order */
+    uint16 thread_count;    /* conversaciones en el indice */
+    uint16 list_count;      /* conversaciones visibles (filtro de busqueda) */
+    uint16 idx_count;       /* SMS indexados */
+    uint16 threads_dropped; /* conversaciones que no entraron (> SMSV2_MAX_THREADS) */
     int16  list_sel;        /* -1 = "+ Nuevo mensaje", 0..thread_count-1 */
     int16  list_scroll;
     uint8  multi_del_mode;
@@ -227,8 +279,11 @@ typedef struct {
     char   cur_raw_num[SMSV2_NUM_MAX];
     wchar  cur_name[32];
     uint8  cur_name_len;
-    SmsV2Msg msgs[SMSV2_MAX_THREAD_MSGS];
-    uint16 msg_count;
+    SmsV2Msg msgs[SMSV2_WIN_MSGS];   /* ventana decodificada */
+    uint16 msg_count;       /* mensajes en la ventana */
+    uint16 tmsg_count;      /* mensajes totales del hilo abierto */
+    uint16 win_start;       /* posicion de msgs[0] dentro del hilo completo */
+    uint16 cur_thread_id;   /* 0xFFFF = sin indice */
     int16  msg_focus;       /* -1 = reply editbox focused (default!), 0..msg_count-1 = message */
     int32  thread_scroll_y; /* Pixel scroll offset from top of thread content */
     int32  thread_total_h;  /* Cached total pixel height of messages */
@@ -273,11 +328,28 @@ typedef struct {
     /* Async ReadByOrder state & shared heap scratch buffers (avoid task stack bloat!) */
     uint8  async_loading;
     uint16 async_body_idx;
+    MMISMS_STATE_T *async_node; /* nodo pedido a ReadByOrder (la ventana puede moverse) */
+
+    /* Dictado por voz (sms_v2_voice.c) */
+    uint8  voice_state;     /* SmsV2VoiceState */
+    uint8  voice_target;    /* 0 = hilo, 1 = redaccion */
+    uint16 voice_elapsed_ds;/* decimas de segundo grabando */
+    uint8  voice_timer_id;
+    uint8  voice_level;     /* 0..7 vumetro */
+    uint16 voice_text_len;
+    wchar  voice_text[SMSV2_VOICE_TEXT_MAX];
     wchar  scratch_w[SMSV2_MAX_MSG_CHARS];
     wchar  scratch_w2[SMSV2_MAX_MSG_CHARS];
+    /* Buffers de dibujo en heap (antes en pila: cadena thread_win_proc llegaba a ~1.4 KB) */
+    uint16 wrap_ls[24];
+    uint16 wrap_ll[24];
+    uint16 meas_ls[24];
+    uint16 meas_ll[24];
+    wchar  draw_w[48];
 } SmsV2Runtime;
 
 _Static_assert(sizeof(SmsV2Runtime) < 64000u, "SmsV2Runtime must fit < 64KB fast pool");
+_Static_assert(sizeof(SmsV2Store) < 96000u, "SmsV2Store must stay < 96KB");
 
 /* --- Core Runtime & NV1500 Module (sms_v2_nv1500.c) --- */
 void           sms_v2_cold_boot_init(void);
@@ -320,6 +392,10 @@ void   sms_v2_normalize_gsm_reduced(wchar *text, uint16 len);
 
 void   sms_v2_rebuild_threads(void);
 void   sms_v2_load_thread(const char *key, const char *raw_num);
+void   sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISMS_STATE_T *anchor);
+int16  sms_v2_thread_page(int8 dir);
+void   sms_v2_thread_resolve(SmsV2ThreadSummary *t);
+SmsV2Store *sms_v2_store(void);
 void   sms_v2_mark_thread_read(const char *key);
 void   sms_v2_mark_thread_unread(const char *key);
 void   sms_v2_delete_thread(const char *key);
@@ -356,6 +432,11 @@ void   sms_v2_format_smart_time(uint32 ts, uint8 short_fmt, char *out, uint32 ca
 uint16 sms_v2_ascii_to_wstr(const char *s, wchar *out, uint16 cap);
 uint16 sms_v2_wstr_wrap(const wchar *text, uint16 len, uint16 font, int16 max_w, uint16 *line_starts, uint16 *line_lens, uint16 max_lines);
 const char *sms_v2_input_mode_label(uint8 m);
+Color565 sms_v2_avatar_color(const char *key);
+char   sms_v2_avatar_initial(const SmsV2ThreadSummary *t);
+uint16 sms_v2_fit_line(const wchar *src, uint16 len, uint16 font, int16 max_w, wchar *out, uint16 cap);
+void   sms_v2_format_day_label(uint32 ts, char *out, uint32 cap);
+void   sms_v2_draw_date_chip(const GUI_LCD_DEV_INFO *dev, int16 y, int16 clip_y0, int16 clip_y1, uint32 ts);
 void   sms_v2_sync_im_mode_from_ctrl(MmiCtrlHandle ctrl_handle, SmsV2Runtime *rt);
 MmiCtrlHandle sms_v2_create_textedit_ctrl(MmiWinId win_id, uint32 ctrl_id, int16 x0, int16 y0, int16 x1, int16 y1, uint16 max_len, uint16 font, const wchar *init_text, uint16 init_len);
 void   sms_v2_set_edit_active(MmiCtrlHandle ctrl_handle, uint8 active);

@@ -116,7 +116,8 @@ void sms_v2_format_smart_time(uint32 ts, uint8 short_fmt, char *out, uint32 cap)
             sdk_sprintf(out, "%02u:%02u", msg_tm.tm_hour, msg_tm.tm_min);
         } else {
             uint32 now_sec = sms_v2_now_rtc();
-            if (now_sec > ts && (now_sec - ts) < 172800u && msg_tm.tm_mday != now_tm.tm_mday) {
+            /* Segundos MOCOR = hora local desde 1980: dia = seg / 86400 (antes: "Ayer" para anteayer 23 h) */
+            if (now_sec > ts && (now_sec / 86400u) == (ts / 86400u) + 1u) {
                 sdk_sprintf(out, "Ayer");
             } else if (msg_tm.tm_year == now_tm.tm_year) {
                 sdk_sprintf(out, "%02u/%02u", msg_tm.tm_mday, msg_tm.tm_mon);
@@ -177,4 +178,99 @@ void sms_v2_set_edit_active(MmiCtrlHandle ctrl_handle, uint8 active) {
 
 void sms_v2_repaint_edit(MmiCtrlHandle ctrl_handle) {
     nokia_edit_repaint(ctrl_handle);
+}
+
+/* =========================================================================
+ * Ayudas de diseno v3: avatar con inicial, linea con "..." y chip de fecha
+ * ========================================================================= */
+Color565 sms_v2_avatar_color(const char *key) {
+    uint32 h = 0u;
+    while (key && *key) h = (h * 31u) + (uint8)*key++;
+    switch (h % 6u) {
+        case 0u: return S30_NOKIA_BLUE_565;
+        case 1u: return S30_TX_BDR_565;
+        case 2u: return S30_OK_565;
+        case 3u: return S30_SHABBAT_565;
+        case 4u: return S30_ACCENT_DIM565;
+        default: return S30_ERR_565;
+    }
+}
+
+char sms_v2_avatar_initial(const SmsV2ThreadSummary *t) {
+    if (!t) return '?';
+    if (t->is_orphan_draft) return '+';
+    if (t->name_len > 0u) {
+        wchar c = t->name[0];
+        if (c >= 'a' && c <= 'z') return (char)(c - ('a' - 'A'));
+        if (c >= 'A' && c <= 'Z') return (char)c;
+        if (c >= '0' && c <= '9') return (char)c;
+        if (c == 0x00E1u || c == 0x00C1u) return 'A';
+        if (c == 0x00E9u || c == 0x00C9u) return 'E';
+        if (c == 0x00EDu || c == 0x00CDu) return 'I';
+        if (c == 0x00F3u || c == 0x00D3u) return 'O';
+        if (c == 0x00FAu || c == 0x00DAu) return 'U';
+        if (c == 0x00F1u || c == 0x00D1u) return 'N';
+        return '*'; /* hebreo u otros: simbolo neutro (la fuente ASCII no tiene el glifo) */
+    }
+    char c = t->raw_num[0];
+    if ((c >= 'a' && c <= 'z')) return (char)(c - ('a' - 'A'));
+    if ((c >= 'A' && c <= 'Z')) return c;
+    return '#';
+}
+
+/* Copia la parte de 'src' que entra en max_w px; si no entra todo, termina en "..." */
+uint16 sms_v2_fit_line(const wchar *src, uint16 len, uint16 font, int16 max_w, wchar *out, uint16 cap) {
+    if (!out || cap < 4u) return 0u;
+    out[0] = 0u;
+    if (!src || len == 0u || max_w <= 0) return 0u;
+    uint16 ls[2], ll[2];
+    uint16 n = sms_v2_wstr_wrap(src, len, font, max_w, ls, ll, 2u);
+    uint16 take = (n > 0u) ? ll[0] : len;
+    uint8 cut = (n > 1u || take < len) ? 1u : 0u;
+    if (cut) take = (take > 3u) ? (uint16)(take - 2u) : take;
+    while (take > 0u && cut && src[take - 1u] == ' ') take--;
+    if (take + 4u > cap) take = (uint16)(cap - 4u);
+    for (uint16 i = 0u; i < take; i++) out[i] = src[i];
+    uint16 o = take;
+    if (cut) { out[o++] = '.'; out[o++] = '.'; out[o++] = '.'; }
+    out[o] = 0u;
+    return o;
+}
+
+/* Etiqueta del dia para el separador del hilo: "Hoy", "Ayer", "Lun 21/12" o "21/12/25" */
+void sms_v2_format_day_label(uint32 ts, char *out, uint32 cap) {
+    if (!out || cap < 12u) return;
+    uint32 now = sms_v2_now_rtc();
+    MMI_TM_T tm;
+    sdk_SCI_MEMCLR(&tm, sizeof(tm));
+    sdk_Second2Tm(&tm, ts);
+    uint32 dn = now / 86400u, dt = ts / 86400u;
+    if (dn == dt) { sdk_sprintf(out, "Hoy"); return; }
+    if (dn == dt + 1u) { sdk_sprintf(out, "Ayer"); return; }
+    MMI_TM_T nt;
+    sdk_SCI_MEMCLR(&nt, sizeof(nt));
+    sdk_Second2Tm(&nt, now);
+    if (dn > dt && dn - dt < 7u) {
+        static const char days[7][4] = { "Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab" };
+        /* Epoch MOCOR 1980-01-01 fue martes (0 = domingo): no depende de tm_wday */
+        sdk_sprintf(out, "%s %02u/%02u", days[(dt + 2u) % 7u], tm.tm_mday, tm.tm_mon);
+    } else if (tm.tm_year == nt.tm_year) {
+        sdk_sprintf(out, "%02u/%02u", tm.tm_mday, tm.tm_mon);
+    } else {
+        sdk_sprintf(out, "%02u/%02u/%02u", tm.tm_mday, tm.tm_mon, (unsigned)(tm.tm_year % 100u));
+    }
+}
+
+void sms_v2_draw_date_chip(const GUI_LCD_DEV_INFO *dev, int16 y, int16 clip_y0, int16 clip_y1, uint32 ts) {
+    if (y < clip_y0 || y + 15 > clip_y1) return;
+    char lbl[16];
+    SmsV2FontSizes f;
+    sms_v2_get_fonts(&f);
+    sms_v2_format_day_label(ts, lbl, sizeof(lbl));
+    uint32 n = sdk_strlen(lbl);
+    int16 half = (int16)(14 + (int16)n * 3);
+    nokia_draw_hline(dev, 14, (int16)(120 - half - 4), (int16)(y + 7), S30_SEP_565);
+    nokia_draw_hline(dev, (int16)(120 + half + 4), 226, (int16)(y + 7), S30_SEP_565);
+    sms_v2_draw_pill(dev, (int16)(120 - half), y, (int16)(120 + half), (int16)(y + 15),
+                     S30_SURFACE_565, S30_SEP_565, lbl, f.meta, S30_SEC_888);
 }

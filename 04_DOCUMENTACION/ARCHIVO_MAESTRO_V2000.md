@@ -989,3 +989,33 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 - **En ROM #1 (`UNIWA_V2000_G3_AR_ES.pac`, sin Java)**: Hay **`18` cuevas = `604,072 B` (`589.9 KiB`) libres**, incluyendo **`0x88E684A8..0x88EA2F00` (`240,216 B`)**, **`0x88EBdf84..0x88EE4000` (`155,772 B`)** y **`0x88D9FD08..0x88DAE000` (`58,104 B`)**. **Caben las 3 apps juntas** (corrigiendo antes el stack de `zim_reader` y los `#define` de `KEY_*`/`MSG_*`).
 - **En ROM #2 (`UNIWA_V2000_G3_AR_ES_JAR_LOCK.pac`, con Java + Control JAR + 1500 SMS)**: Quedan **`17` cuevas = `206,856 B` (`202.0 KiB`) libres** fragmentadas (`58,104 B` en `0x88D9FD08..0x88DAE000`, `20,136 B` en `0x88F24158..0x88F29000`, `17,464 B` en `0x88EFBFC8..0x88F00400`, `13,412 B` en `0x88FB4B9C..0x88FB8000`, etc.). **`games` (`38.5 KB`) sí cabe completo** reubicando su `linker.ld` en 3–4 cuevas libres (ej. `0x88D9FD08` + `0x88F24158`), o bien **`zim_reader` (`35.7 KB`)** tras corregir `load_bookmarks` y mover su `.cave_b` (`22.9 KB`) a `0x88D9FD08`; `epub_reader` (`87 KB`) requeriría fragmentarlo en ~4 cuevas o ir en ROM #1.
 - **Ingesta completada en el skill `mocor-v2000`**: Catálogo `mocor_abi_catalog.json` ampliado de **`130` -> `152` APIs verificadas en Stock V05** (+22 APIs `GUILCD_*`, `GUISTR_*`, `MMIDEFAULT_*`, `GUIWIN_*`, `MMI_GetLabelTextByLang`, `SFS_*Internal`, `SFS_Find*`, `MMISMS_AutoSig*`), +2 structs (`SFS_FIND_DATA_T`, `GUIMENU_GROUP_T`), actualización de `references/mocor_architecture.md` (Sección 8) y validación **`check_v2000.py` = PASS (`exit code 0`)**.
+
+## 25. Mensajes V3 sobre Stock V05: 1.500 SMS en Hilos, Diseño Nuevo y Dictado por Voz (`v2000_sms_v2`, rama `rom-mejorada-v3`, 2026-12-24)
+
+> Estado: **compila y pasa todos los controles y el simulador; NO probado en hardware todavía.** No se generó `.pac` en este trabajo porque el Stock V05 (`02_BACKUP_STOCK_V05/`) no está en el repo (gitignore). No se tocaron `01_FLASHEAR_AQUI/`, `02_BACKUP_STOCK_V05/`, `03_MI_BACKUP_CELULAR/` ni `scratch/fw_b28b/`. No se aplicó el firewall PDP V5/V6.
+
+### 25.1 Problemas encontrados en el código anterior `[VERIFICADO EN CÓDIGO]`
+1. `build_v2000_sms_v2.py` compilaba **sin `-mno-unaligned-access`** (la misma causa del crash de la ROM #2, sección 23) y sin gates de pila.
+2. La ruta de 1.500 SMS de V05 **no tenía el fix del pool de `MMISMS_CreateOrderList`** (`211,200 B` desde el Static Byte Heap `0x22222222`, sección 20/21): riesgo de bootloop con la memoria llena.
+3. El índice de hilos cortaba en 800 SMS por bandeja y 64 conversaciones (no las más recientes), y el hilo cargaba los primeros 42 mensajes en orden de bandeja (entrada antes que enviados): en hilos largos se veían solo los recibidos y no los más nuevos.
+4. Lecturas negativas del RTC/borradores se repetían en flash en cada armado (1.470 lecturas EFS por refresco).
+5. "Ayer" se mostraba para mensajes de anteayer cerca de medianoche.
+
+### 25.2 Qué se cambió
+- **Build**: rutas portables (`V2000_ROOT`, `V2000_TOOLS`), `-mno-unaligned-access`, `-fstack-usage` por archivo, `--solo-payload`, y `payload_gates.py` (accesos desalineados, frames `<= 512 B`, cadena de llamadas `<= 1280 B` desde los `win_proc`/hooks).
+- **Fix OrderList fail-closed**: `locate_orderlist_pool()` busca `mov.w rX,#0x22222222` con la constante `120` cerca (verificado con Capstone) y lo cambia a `#0x44444444` **solo si hay exactamente 1 candidato**; si no, aborta. Override `--orderlist-va 0x...` (dirección V05 aún no verificada; la de V09 es `0x880AC6B8`) o `--sin-fix-orderlist`.
+- **Store v3** (`sms_v2_store.c`): índice único de hasta 1.760 SMS (1.500 ME + 200 SIM + 60), 200 conversaciones, tabla hash FNV-1a, una sola pasada por las 4 bandejas, nombre y vista previa en diferido (abrir la lista lee 5 SMS, no 1.500). Si hay más de 200 conversaciones, una pasada previa elige **las 200 con el mensaje más reciente** y la lista muestra "+N conversaciones sin mostrar". El hilo abre en una ventana de los 20 más nuevos, en orden cronológico real (entrada + enviados intercalados) y pagina hacia atrás sin límite.
+- **Hilo** (`sms_v2_ui_thread.c`): cache de altura por burbuja, separadores de día ("Hoy", "Ayer", "Lun 21/12"), aviso "N mensajes anteriores", barra de desplazamiento proporcional a todo el hilo, el foco no salta al llegar un SMS, envío optimista con la ventana llena.
+- **Lista** (`sms_v2_ui_list.c`): avatar con inicial y color, contador de no leídos, prefijo "Tú:" en enviados, vista previa cortada con "...".
+- **Dictado por voz** (`sms_v2_voice.c/.h`, ventana `0x003E0007`): "Dictar por voz" en Opciones del hilo y del redactor, y OK largo (`MSG_KEYLONG_WEB`). Pantalla con micrófono, vúmetro, estados y tiempo (máx. 30 s); el texto se inserta en la respuesta. **Backend por defecto `NONE`**: muestra una pantalla explicativa y no llama a ninguna API de audio. El reconocimiento offline en el equipo no es viable (sección 4.5); el backend real (`BT_SPP`, puente con app Android o servidor STT por 4G) queda bloqueado con `#error` hasta verificar en binario las APIs de audio/BT en `mocor_abi_catalog.json`.
+- Buffers de dibujo grandes pasados al runtime (heap) para bajar la cadena de pila de 1.392 B a 1.048 B.
+
+### 25.3 Verificación hecha (sin hardware)
+- **Compilación ARM** (clang 18 + ld.lld, mismas flags que GCC): `.data = 0`, `.bss = 0`, payload `104,260 B`, 0 accesos desalineados, peor frame `hebrew_cal_draw 456 B`, cadena más profunda `1048 B`. Falta repetir con `arm-none-eabi-gcc` en la PC.
+- **Simulador host** (`host_sim/`, `run_sim.sh`): corre la lógica real de `src/*.c` contra un SDK falso con 1.500 registros NV reales (GSM-7, UCS-2, multiparte UDH), agenda, envío y ventanas. **71/71 pruebas OK** con voz simulada y **69/69** con el backend real `NONE`; 0 escrituras sobre la barra de estado nativa, 0 liberaciones inválidas, pico de heap `~114 KB`. Capturas en `04_DOCUMENTACION/capturas_mensajes_v3/`.
+
+### 25.4 Pendiente para hardware
+1. Ubicar y verificar en V05 la instrucción del pool de OrderList (o confirmar el candidato único del script) antes de flashear con la memoria llena.
+2. Generar el `.pac` en la PC (`python build_v2000_sms_v2.py`), repetir los gates con GCC y correr `verify_emulation_v2.py` con el Stock V05.
+3. Probar en el equipo: abrir la lista con 1.500 SMS (tiempo), hilo largo, recibir mientras se lee, enviar con la memoria llena, borrar conversación, IDs de ventana `0x003E0007` sin colisión.
+4. Dictado real: elegir puente (app Android por Bluetooth o servidor por 4G) y verificar las APIs en binario.

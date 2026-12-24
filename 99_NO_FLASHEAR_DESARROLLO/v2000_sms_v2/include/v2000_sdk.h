@@ -435,4 +435,9 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_SFS_ReadFile      ((uint32 (*)(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ov))0x883526abu)
 #define sdk_SFS_WriteFile     ((uint32 (*)(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ov))0x88352701u)
 
+/* Simulador host (x86 -m32): redirige cada sdk_X a host_X. Sin efecto en el build ARM. */
+#ifdef V2000_HOST_SIM
+#include "host_sdk_override.h"
+#endif
+
 #endif /* V2000_SDK_H */

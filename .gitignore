@@ -38,3 +38,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.log
+
+# Simulador host de Mensajes V3 (binarios y capturas generadas)
+99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/out/sim*

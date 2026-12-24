@@ -340,15 +340,6 @@ static uint8 node_is_valid_sms(const MMISMS_STATE_T *st) {
     return (STATE_BOX(st->flag) == 0u) ? 1u : 0u;
 }
 
-static void memswap_bytes(void *pa, void *pb, uint32 bytes) {
-    uint8 *a = (uint8 *)pa;
-    uint8 *b = (uint8 *)pb;
-    for (uint32 i = 0u; i < bytes; i++) {
-        uint8 t = a[i];
-        a[i] = b[i];
-        b[i] = t;
-    }
-}
 
 static void node_get_addr_ascii(const MMISMS_STATE_T *cur, char *raw, uint32 cap) {
     if (!raw || cap == 0u) return;
@@ -545,289 +536,568 @@ static uint8 wstr_contains_ci(const wchar *hay, uint16 hlen, const wchar *needle
 }
 
 /* =========================================================================
- * Thread List Aggregation (Inbox/Sent/Failed/Drafts + Conversation Drafts)
+ * Indice "1500 en hilo" (v3)
+ * - Un solo recorrido de las 4 bandejas indexa TODOS los SMS (hasta 1760) en
+ *   SmsV2Store (heap, ~75 KB, reservado una vez). Sin tope de 800 por bandeja.
+ * - Conversaciones por hash FNV-1a de la clave normalizada (O(1) por SMS).
+ * - Nombre de agenda y vista previa se resuelven en diferido (solo filas
+ *   visibles o busqueda), asi reconstruir la lista no lee 1500 registros NV.
+ * - El hilo abierto guarda la lista cronologica COMPLETA (enviados + recibidos
+ *   intercalados) y decodifica solo una ventana de SMSV2_WIN_MSGS mensajes.
  * ========================================================================= */
+static uint32 key_hash(const char *k) {
+    uint32 h = 2166136261u;
+    while (k && *k) {
+        h ^= (uint8)*k++;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+SmsV2Store *sms_v2_store(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return PNULL;
+    if (!rt->store) {
+        SmsV2Store *st = (SmsV2Store *)sdk_SCI_ALLOCA((uint32)sizeof(SmsV2Store), __FILE__, __LINE__);
+        if (!st) return PNULL;
+        if (((uint32)st & 3u) != 0u) { /* SCTLR.A = 1: exigir alineacion de 4 */
+            sdk_SCI_FREE(st, __FILE__, __LINE__);
+            return PNULL;
+        }
+        sdk_SCI_MEMCLR(st, (uint32)sizeof(SmsV2Store));
+        rt->store      = st;
+        rt->threads    = st->threads;
+        rt->list_order = st->list_order;
+    }
+    return rt->store;
+}
+
+static int32 store_find_thread(const SmsV2Store *st, uint16 count, const char *key) {
+    uint32 slot = key_hash(key) & (SMSV2_HASH_SLOTS - 1u);
+    for (uint32 probe = 0u; probe < SMSV2_HASH_SLOTS; probe++) {
+        uint16 v = st->hash[slot];
+        if (v == 0u) return -1;
+        if ((uint16)(v - 1u) < count && cstr_eq(st->threads[v - 1u].key, key)) return (int32)(v - 1u);
+        slot = (slot + 1u) & (SMSV2_HASH_SLOTS - 1u);
+    }
+    return -1;
+}
+
+static int32 store_add_thread(SmsV2Runtime *rt, SmsV2Store *st, const char *key, const char *raw) {
+    if (rt->thread_count >= SMSV2_MAX_THREADS) return -1;
+    uint32 slot = key_hash(key) & (SMSV2_HASH_SLOTS - 1u);
+    for (uint32 probe = 0u; probe < SMSV2_HASH_SLOTS; probe++) {
+        if (st->hash[slot] == 0u) break;
+        slot = (slot + 1u) & (SMSV2_HASH_SLOTS - 1u);
+    }
+    if (st->hash[slot] != 0u) return -1;
+
+    uint16 tid = rt->thread_count++;
+    SmsV2ThreadSummary *t = &st->threads[tid];
+    /* Cache de nombre: si el mismo hilo ocupaba este lugar, conservar el nombre ya resuelto */
+    uint8 keep_name = (cstr_eq(t->key, key) && (t->lazy_flags & SMSV2_LAZY_NAME)) ? 1u : 0u;
+    wchar saved_name[32];
+    uint8 saved_len = 0u;
+    if (keep_name) {
+        saved_len = t->name_len;
+        sdk_SCI_MEMCPY(saved_name, t->name, sizeof(saved_name));
+    }
+    sdk_SCI_MEMCLR(t, sizeof(*t));
+    cstr_copy(t->key, key, SMSV2_KEY_MAX);
+    cstr_copy(t->raw_num, raw ? raw : "", SMSV2_NUM_MAX);
+    if (keep_name) {
+        sdk_SCI_MEMCPY(t->name, saved_name, sizeof(saved_name));
+        t->name_len = saved_len;
+        t->lazy_flags = SMSV2_LAZY_NAME;
+    }
+    st->hash[slot] = (uint16)(tid + 1u);
+    return (int32)tid;
+}
+
+/* Resolver en diferido nombre de agenda y vista previa de una conversacion */
+void sms_v2_thread_resolve(SmsV2ThreadSummary *t) {
+    if (!t) return;
+    if (!(t->lazy_flags & SMSV2_LAZY_NAME)) {
+        if (!t->is_orphan_draft) {
+            if (t->latest_node) {
+                sms_v2_lookup_contact_node(t->latest_node, t->raw_num, t->name, &t->name_len, 30u);
+            } else {
+                sms_v2_lookup_contact_name(t->raw_num, t->name, &t->name_len, 30u);
+            }
+        }
+        t->lazy_flags |= SMSV2_LAZY_NAME;
+    }
+    if (!(t->lazy_flags & SMSV2_LAZY_PREVIEW)) {
+        if (t->latest_node && node_is_valid_sms(t->latest_node)) {
+            uint8 full_ok = 0u;
+            uint16 cp = decode_me_nv_tpdu_text(t->latest_node, t->preview, 30u, &full_ok); /* hasta 29 car. */
+            (void)full_ok;
+            if (cp > 28u) {
+                /* Texto mas largo que la vista previa: cortar y marcar con "..." */
+                cp = 25u;
+                t->preview[cp++] = '.';
+                t->preview[cp++] = '.';
+                t->preview[cp++] = '.';
+            }
+            for (uint16 pi = 0u; pi < cp; pi++) {
+                if (t->preview[pi] == '\r' || t->preview[pi] == '\n' || t->preview[pi] == '\t') t->preview[pi] = ' ';
+            }
+            t->preview[cp] = 0u;
+            t->preview_len = cp;
+        }
+        t->lazy_flags |= SMSV2_LAZY_PREVIEW;
+    }
+}
+
+static uint8 thread_newer(const SmsV2ThreadSummary *a, const SmsV2ThreadSummary *b) {
+    if (a->last_time != b->last_time) return (a->last_time > b->last_time) ? 1u : 0u;
+    return (a->last_seq > b->last_seq) ? 1u : 0u;
+}
+
+static void store_set_draft_preview(SmsV2ThreadSummary *t, const SmsV2Draft *dr) {
+    uint16 cp = (dr->text_len < 28u) ? dr->text_len : 28u;
+    sdk_SCI_MEMCPY(t->preview, dr->text, (uint32)cp * sizeof(wchar));
+    t->preview[cp] = 0u;
+    t->preview_len = cp;
+    t->lazy_flags |= SMSV2_LAZY_PREVIEW;
+}
+
+/* ---- Eleccion de las conversaciones mas recientes cuando no entran todas ---- */
+#define SMSV2_PICK_SLOTS 2048u
+typedef struct {
+    uint32 *hash;     /* hash FNV del numero normalizado, por conversacion distinta */
+    uint32 *last_t;   /* hora efectiva del ultimo mensaje */
+    uint16 *last_s;   /* secuencia (desempate) */
+    uint16 *slots;    /* tabla abierta: indice+1 */
+    uint16 *order;    /* indices ordenados del mas nuevo al mas viejo */
+    uint8  *allowed;
+    uint16  n;
+    uint16  dropped;
+    void   *mem;
+} SmsV2Pick;
+
+/* Lee un nodo valido: numero crudo, clave normalizada, estado y hora efectiva */
+static uint8 scan_node(MMISMS_STATE_T *cur, char *raw, char *key, uint8 *mo_mt, uint32 *eff_t, uint16 *seq) {
+    if (!node_is_valid_sms(cur)) return 0u;
+    uint32 flg = cur->flag;
+    uint8 mm = (uint8)STATE_MO_MT(flg);
+    if (mm < MMISMS_MT_NOT_READ || mm > MMISMS_MO_DRAFT) return 0u;
+    node_get_addr_ascii(cur, raw, SMSV2_NUM_MAX);
+    sms_v2_normalize_number(raw, key, SMSV2_KEY_MAX);
+    *mo_mt = mm;
+    *seq = 0u;
+    *eff_t = (STATE_STORAGE(flg) == MN_SMS_STORAGE_ME)
+             ? sms_v2_get_effective_time(cur->record_id, cur->time, seq)
+             : cur->time;
+    return 1u;
+}
+
+static int32 pick_find(const SmsV2Pick *p, uint32 h) {
+    uint32 slot = h & (SMSV2_PICK_SLOTS - 1u);
+    for (uint32 probe = 0u; probe < SMSV2_PICK_SLOTS; probe++) {
+        uint16 v = p->slots[slot];
+        if (v == 0u) return -(int32)slot - 1;
+        if (p->hash[v - 1u] == h) return (int32)(v - 1u);
+        slot = (slot + 1u) & (SMSV2_PICK_SLOTS - 1u);
+    }
+    return -(int32)SMSV2_PICK_SLOTS - 1;
+}
+
+static uint8 pick_allowed(const SmsV2Pick *p, const char *key) {
+    int32 i = pick_find(p, key_hash(key));
+    return (i >= 0 && p->allowed[i]) ? 1u : 0u;
+}
+
+static uint8 pick_newer(const SmsV2Pick *p, uint16 a, uint16 b) {
+    if (p->last_t[a] != p->last_t[b]) return (p->last_t[a] > p->last_t[b]) ? 1u : 0u;
+    return (p->last_s[a] > p->last_s[b]) ? 1u : 0u;
+}
+
+/* Devuelve 1 si hace falta filtrar (y deja p listo para consultar); 0 si entran todas
+ * o si no hubo memoria (en ese caso se usa el orden de llegada, como antes). */
+static uint8 pick_recent_threads(SmsV2Pick *p, uint16 limit) {
+    sdk_SCI_MEMCLR(p, sizeof(*p));
+    uint32 bytes = SMSV2_INDEX_MAX * (4u + 4u + 2u + 2u + 1u) + SMSV2_PICK_SLOTS * 2u + 8u;
+    uint8 *mem = (uint8 *)sdk_SCI_ALLOCA(bytes, __FILE__, __LINE__);
+    if (!mem) return 0u;
+    if (((uint32)mem & 3u) != 0u) { sdk_SCI_FREE(mem, __FILE__, __LINE__); return 0u; }
+    sdk_SCI_MEMCLR(mem, bytes);
+    p->mem     = mem;
+    p->hash    = (uint32 *)mem;
+    p->last_t  = (uint32 *)(mem + SMSV2_INDEX_MAX * 4u);
+    p->last_s  = (uint16 *)(mem + SMSV2_INDEX_MAX * 8u);
+    p->order   = (uint16 *)(mem + SMSV2_INDEX_MAX * 10u);
+    p->slots   = (uint16 *)(mem + SMSV2_INDEX_MAX * 12u);
+    p->allowed = mem + SMSV2_INDEX_MAX * 12u + SMSV2_PICK_SLOTS * 2u;
+
+    uint16 scanned = 0u;
+    for (uint32 box = 1u; box <= 4u; box++) {
+        uint16 cnt = sdk_GetBoxCount(box);
+        for (uint16 idx = 0u; idx < cnt && scanned < SMSV2_INDEX_MAX; idx++) {
+            MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+            char raw[SMSV2_NUM_MAX];
+            char key[SMSV2_KEY_MAX];
+            uint8 mo_mt = 0u;
+            uint16 seq = 0u;
+            uint32 t = 0u;
+            if (!scan_node(cur, raw, key, &mo_mt, &t, &seq)) continue;
+            scanned++;
+            uint32 h = key_hash(key);
+            int32 i = pick_find(p, h);
+            if (i >= 0) {
+                if (t > p->last_t[i] || (t == p->last_t[i] && seq > p->last_s[i])) {
+                    p->last_t[i] = t;
+                    p->last_s[i] = seq;
+                }
+            } else if (i >= -(int32)SMSV2_PICK_SLOTS && p->n < SMSV2_INDEX_MAX) {
+                uint16 n = p->n++;
+                p->hash[n] = h;
+                p->last_t[n] = t;
+                p->last_s[n] = seq;
+                p->slots[(uint32)(-i - 1)] = (uint16)(n + 1u);
+            }
+        }
+    }
+    if (p->n <= limit) {
+        sdk_SCI_FREE(mem, __FILE__, __LINE__);
+        p->mem = PNULL;
+        return 0u;
+    }
+    for (uint16 i = 0u; i < p->n; i++) p->order[i] = i;
+    for (uint16 gap = (uint16)(p->n / 2u); gap > 0u; gap = (uint16)(gap / 2u)) {
+        for (uint16 i = gap; i < p->n; i++) {
+            uint16 v = p->order[i];
+            uint16 j = i;
+            while (j >= gap && pick_newer(p, v, p->order[j - gap])) {
+                p->order[j] = p->order[j - gap];
+                j = (uint16)(j - gap);
+            }
+            p->order[j] = v;
+        }
+    }
+    for (uint16 i = 0u; i < limit; i++) p->allowed[p->order[i]] = 1u;
+    p->dropped = (uint16)(p->n - limit);
+    return 1u;
+}
+
+static void pick_free(SmsV2Pick *p) {
+    if (p->mem) sdk_SCI_FREE(p->mem, __FILE__, __LINE__);
+    p->mem = PNULL;
+}
+
 void sms_v2_rebuild_threads(void) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
+    SmsV2Store *st = sms_v2_store();
 
     char old_key[SMSV2_KEY_MAX];
     old_key[0] = '\0';
-    if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
-        cstr_copy(old_key, rt->threads[rt->list_sel].key, sizeof(old_key));
+    if (st && rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
+        cstr_copy(old_key, SMSV2_LT(rt, rt->list_sel).key, sizeof(old_key));
     }
 
     rt->thread_count = 0u;
+    rt->list_count = 0u;
+    rt->idx_count = 0u;
+    rt->threads_dropped = 0u;
+    if (!st) {
+        rt->list_sel = -1;
+        rt->list_scroll = 0;
+        return;
+    }
+    sdk_SCI_MEMCLR(st->hash, sizeof(st->hash));
 
-    /* 1. Include orphan draft ("Sin destinatario") at top if present */
+    /* 1. Borrador sin destinatario ("Sin destinatario") */
     SmsV2Draft *orphan = sms_v2_find_draft("_ORPHAN_");
     if (orphan && orphan->text_len > 0u) {
-        SmsV2ThreadSummary *t = &rt->threads[rt->thread_count++];
-        sdk_SCI_MEMCLR(t, sizeof(*t));
-        cstr_copy(t->key, "_ORPHAN_", SMSV2_KEY_MAX);
-        t->is_orphan_draft = 1u;
-        t->has_draft       = 1u;
-        t->last_time       = orphan->updated_time;
-        t->last_seq        = 0xFFFFu;
-        uint16 cp = (orphan->text_len < 22u) ? orphan->text_len : 22u;
-        sdk_SCI_MEMCPY(t->preview, orphan->text, (uint32)cp * sizeof(wchar));
-        t->preview_len = cp;
-    }
-
-    /* 2. Walk MMISMS boxes (1=inbox, 2=sent, 3=fail, 4=draft) via verified Stock API */
-    if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
-        for (uint32 box = 1u; box <= 4u; box++) {
-            uint16 cnt = sdk_GetBoxCount(box);
-            if (cnt > 800u) cnt = 800u;
-            for (uint16 idx = 0u; idx < cnt; idx++) {
-                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
-                if (!node_is_valid_sms(cur)) continue;
-
-                uint32 flg = cur->flag;
-                uint8 mo_mt = (uint8)STATE_MO_MT(flg);
-                if (mo_mt < MMISMS_MT_NOT_READ || mo_mt > MMISMS_MO_DRAFT) continue;
-
-                char raw[SMSV2_NUM_MAX];
-                char key[SMSV2_KEY_MAX];
-                node_get_addr_ascii(cur, raw, sizeof(raw));
-                sms_v2_normalize_number(raw, key, sizeof(key));
-
-                int32 found = -1;
-                for (uint16 i = 0u; i < rt->thread_count; i++) {
-                    if (cstr_eq(rt->threads[i].key, key)) {
-                        found = (int32)i;
-                        break;
-                    }
-                }
-                if (found < 0 && rt->thread_count < SMSV2_MAX_THREADS) {
-                    found = (int32)rt->thread_count++;
-                    SmsV2ThreadSummary *t = &rt->threads[found];
-                    sdk_SCI_MEMCLR(t, sizeof(*t));
-                    cstr_copy(t->key, key, SMSV2_KEY_MAX);
-                    cstr_copy(t->raw_num, raw, SMSV2_NUM_MAX);
-                    t->latest_node = cur;
-                    sms_v2_lookup_contact_node(cur, raw, t->name, &t->name_len, 30u);
-                }
-
-                if (found >= 0) {
-                    SmsV2ThreadSummary *t = &rt->threads[found];
-                    t->total_msgs++;
-                    if (mo_mt == MMISMS_MT_NOT_READ || mo_mt == MMISMS_MT_SR_NOT_READ) {
-                        t->unread_cnt++;
-                    }
-                    if (mo_mt == MMISMS_MO_SEND_FAIL) {
-                        t->has_failed = 1u;
-                    }
-                    if (mo_mt == MMISMS_MO_DRAFT) {
-                        t->has_draft = 1u;
-                    }
-
-                    uint16 seq = 0u;
-                    uint32 eff_t = (STATE_STORAGE(flg) == MN_SMS_STORAGE_ME)
-                                   ? sms_v2_get_effective_time(cur->record_id, cur->time, &seq)
-                                   : cur->time;
-
-                    if (eff_t > t->last_time || (eff_t == t->last_time && seq >= t->last_seq)) {
-                        t->last_time   = eff_t;
-                        t->last_seq    = seq;
-                        t->last_sim    = (uint8)(STATE_DUAL_SYS(flg) & 1u);
-                        t->last_mo_mt  = mo_mt;
-                        t->latest_node = cur;
-                        if (raw[0]) cstr_copy(t->raw_num, raw, SMSV2_NUM_MAX);
-                        if (t->name_len == 0u) {
-                            sms_v2_lookup_contact_node(cur, raw, t->name, &t->name_len, 30u);
-                        }
-                        uint8 full_ok = 0u;
-                        uint16 cp = decode_me_nv_tpdu_text(cur, t->preview, 27u, &full_ok);
-                        if (cp == 0u) {
-                            cp = cur->preview_len;
-                            if (cp > 14u) cp = 14u;
-                            sdk_SCI_MEMCPY(t->preview, cur->preview, (uint32)cp * sizeof(wchar));
-                        }
-                        if (cp > 26u) cp = 26u;
-                        for (uint16 pi = 0u; pi < cp; pi++) {
-                            if (t->preview[pi] == '\r' || t->preview[pi] == '\n') t->preview[pi] = ' ';
-                        }
-                        t->preview[cp] = 0u;
-                        t->preview_len = cp;
-                    }
-                }
-            }
+        int32 tid = store_add_thread(rt, st, "_ORPHAN_", "");
+        if (tid >= 0) {
+            SmsV2ThreadSummary *t = &st->threads[tid];
+            t->is_orphan_draft = 1u;
+            t->has_draft       = 1u;
+            t->last_time       = orphan->updated_time;
+            t->last_seq        = 0xFFFFu;
+            t->lazy_flags     |= SMSV2_LAZY_NAME;
+            store_set_draft_preview(t, orphan);
         }
     }
 
-    /* 3. Overlay active per-thread drafts & bump timestamp */
+    /* 2. Un solo recorrido de las bandejas (1=entrada, 2=enviados, 3=fallidos, 4=borradores).
+     *    Si hay mas conversaciones que lugares, una pasada previa elige las
+     *    SMSV2_MAX_THREADS con el mensaje mas reciente (no las primeras que aparecen). */
+    if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
+        SmsV2Pick pick;
+        uint16 limit = (rt->thread_count < SMSV2_MAX_THREADS) ? (uint16)(SMSV2_MAX_THREADS - rt->thread_count) : 0u;
+        uint8 filtering = pick_recent_threads(&pick, limit);
+        if (filtering) rt->threads_dropped = pick.dropped;
+        uint16 scanned = 0u;
+        for (uint32 box = 1u; box <= 4u; box++) {
+            uint16 cnt = sdk_GetBoxCount(box);
+            for (uint16 idx = 0u; idx < cnt && scanned < SMSV2_INDEX_MAX; idx++) {
+                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+                char raw[SMSV2_NUM_MAX];
+                char key[SMSV2_KEY_MAX];
+                uint8 mo_mt = 0u;
+                uint16 seq = 0u;
+                uint32 eff_t = 0u;
+                if (!scan_node(cur, raw, key, &mo_mt, &eff_t, &seq)) continue;
+                scanned++;
+                if (filtering && !pick_allowed(&pick, key)) continue;
+                uint32 flg = cur->flag;
+
+                int32 tid = store_find_thread(st, rt->thread_count, key);
+                if (tid < 0) tid = store_add_thread(rt, st, key, raw);
+                if (tid < 0) {
+                    if (!filtering) rt->threads_dropped++;
+                    continue;
+                }
+
+                SmsV2IdxEnt *e = &st->idx[rt->idx_count++];
+                e->node   = cur;
+                e->time   = eff_t;
+                e->seq    = seq;
+                e->thread = (uint16)tid;
+                e->rec_id = cur->record_id;
+                e->mo_mt  = mo_mt;
+                e->flags  = (uint8)((STATE_STORAGE(flg) & 3u) | ((STATE_DUAL_SYS(flg) & 1u) << 2));
+
+                SmsV2ThreadSummary *t = &st->threads[tid];
+                t->total_msgs++;
+                if (mo_mt == MMISMS_MT_NOT_READ || mo_mt == MMISMS_MT_SR_NOT_READ) t->unread_cnt++;
+                if (mo_mt == MMISMS_MO_SEND_FAIL) t->has_failed = 1u;
+                if (mo_mt == MMISMS_MO_DRAFT) t->has_draft = 1u;
+
+                if (!t->latest_node || eff_t > t->last_time || (eff_t == t->last_time && seq >= t->last_seq)) {
+                    t->last_time   = eff_t;
+                    t->last_seq    = seq;
+                    t->last_sim    = (uint8)(STATE_DUAL_SYS(flg) & 1u);
+                    t->last_mo_mt  = mo_mt;
+                    t->latest_node = cur;
+                    t->lazy_flags &= (uint8)~SMSV2_LAZY_PREVIEW;
+                    if (raw[0]) cstr_copy(t->raw_num, raw, SMSV2_NUM_MAX);
+                }
+            }
+        }
+        pick_free(&pick);
+    }
+
+    /* 3. Borradores por conversacion */
     for (uint32 d = 0u; d < SMSV2_MAX_DRAFTS; d++) {
         SmsV2Draft *dr = &rt->drafts[d];
         if (!dr->used || dr->text_len == 0u || cstr_eq(dr->key, "_ORPHAN_")) continue;
-        int32 found = -1;
-        for (uint16 i = 0u; i < rt->thread_count; i++) {
-            if (cstr_eq(rt->threads[i].key, dr->key)) { found = (int32)i; break; }
-        }
-        if (found < 0 && rt->thread_count < SMSV2_MAX_THREADS) {
-            found = (int32)rt->thread_count++;
-            SmsV2ThreadSummary *t = &rt->threads[found];
-            sdk_SCI_MEMCLR(t, sizeof(*t));
-            cstr_copy(t->key, dr->key, SMSV2_KEY_MAX);
-            cstr_copy(t->raw_num, dr->raw_num, SMSV2_NUM_MAX);
-            sms_v2_lookup_contact_name(dr->raw_num, t->name, &t->name_len, 30u);
-        }
-        if (found >= 0) {
-            SmsV2ThreadSummary *t = &rt->threads[found];
-            t->has_draft = 1u;
-            if (dr->updated_time >= t->last_time) {
-                t->last_time = dr->updated_time;
-                uint16 cp = (dr->text_len < 22u) ? dr->text_len : 22u;
-                sdk_SCI_MEMCPY(t->preview, dr->text, (uint32)cp * sizeof(wchar));
-                t->preview_len = cp;
-            }
+        int32 tid = store_find_thread(st, rt->thread_count, dr->key);
+        if (tid < 0) tid = store_add_thread(rt, st, dr->key, dr->raw_num);
+        if (tid < 0) { rt->threads_dropped++; continue; }
+        SmsV2ThreadSummary *t = &st->threads[tid];
+        t->has_draft = 1u;
+        if (dr->updated_time >= t->last_time) {
+            t->last_time = dr->updated_time;
+            store_set_draft_preview(t, dr);
         }
     }
 
-    /* 4. Apply Search Filter if active */
-    if (rt->search_mode && rt->search_len > 0u) {
-        uint16 keep = 0u;
-        for (uint16 i = 0u; i < rt->thread_count; i++) {
-            SmsV2ThreadSummary *t = &rt->threads[i];
+    /* 4. Lista visible: filtro de busqueda (resuelve en diferido solo si hay busqueda) */
+    for (uint16 i = 0u; i < rt->thread_count; i++) {
+        SmsV2ThreadSummary *t = &st->threads[i];
+        if (rt->search_mode && rt->search_len > 0u) {
+            sms_v2_thread_resolve(t);
             wchar wnum[SMSV2_NUM_MAX];
             uint16 wnlen = sms_v2_ascii_to_wstr(t->raw_num, wnum, SMSV2_NUM_MAX);
-            if (wstr_contains_ci(t->name, t->name_len, rt->search_query, rt->search_len) ||
-                wstr_contains_ci(t->preview, t->preview_len, rt->search_query, rt->search_len) ||
-                wstr_contains_ci(wnum, wnlen, rt->search_query, rt->search_len)) {
-                if (keep != i) rt->threads[keep] = rt->threads[i];
-                keep++;
+            if (!wstr_contains_ci(t->name, t->name_len, rt->search_query, rt->search_len) &&
+                !wstr_contains_ci(t->preview, t->preview_len, rt->search_query, rt->search_len) &&
+                !wstr_contains_ci(wnum, wnlen, rt->search_query, rt->search_len)) {
+                continue;
             }
         }
-        rt->thread_count = keep;
-    }
-
-    /* 5. Sort latest-first (descending by last_time, last_seq) without stack bloat */
-    for (uint16 i = 0u; i + 1u < rt->thread_count; i++) {
-        for (uint16 j = (uint16)(i + 1u); j < rt->thread_count; j++) {
-            if (rt->threads[j].last_time > rt->threads[i].last_time ||
-                (rt->threads[j].last_time == rt->threads[i].last_time &&
-                 rt->threads[j].last_seq > rt->threads[i].last_seq)) {
-                memswap_bytes(&rt->threads[i], &rt->threads[j], (uint32)sizeof(SmsV2ThreadSummary));
-            }
+        /* 5. Insercion ordenada (mas reciente primero) sobre indices de 2 B, sin copiar structs */
+        uint16 pos = rt->list_count;
+        while (pos > 0u && thread_newer(t, &st->threads[st->list_order[pos - 1u]])) {
+            st->list_order[pos] = st->list_order[pos - 1u];
+            pos--;
         }
+        st->list_order[pos] = i;
+        rt->list_count++;
     }
 
-    /* Restore cursor position by thread key */
+    /* Restaurar cursor por clave */
     if (old_key[0]) {
-        for (uint16 i = 0u; i < rt->thread_count; i++) {
-            if (cstr_eq(rt->threads[i].key, old_key)) {
+        for (uint16 i = 0u; i < rt->list_count; i++) {
+            if (cstr_eq(SMSV2_LT(rt, i).key, old_key)) {
                 rt->list_sel = (int16)i;
                 break;
             }
         }
     }
-    if (rt->list_sel >= (int16)rt->thread_count) {
-        rt->list_sel = (int16)rt->thread_count - 1;
-    }
+    if (rt->list_sel >= (int16)rt->list_count) rt->list_sel = (int16)rt->list_count - 1;
     int16 min_sel = rt->multi_del_mode ? 0 : -1;
-    if (rt->list_sel < min_sel) {
-        rt->list_sel = min_sel;
-    }
-    if (rt->thread_count == 0u) {
+    if (rt->list_sel < min_sel) rt->list_sel = min_sel;
+    if (rt->list_count == 0u) {
         rt->list_sel = -1;
         rt->list_scroll = 0;
-    } else if (rt->list_scroll >= (int16)rt->thread_count) {
-        rt->list_scroll = (int16)rt->thread_count - 1;
+    } else if (rt->list_scroll >= (int16)rt->list_count) {
+        rt->list_scroll = (int16)rt->list_count - 1;
     }
 }
 
 /* =========================================================================
- * Load Single Conversation (Full Body Decode + Multipart Merge + Chronological Sort)
+ * Hilo abierto: lista cronologica completa + ventana decodificada
  * ========================================================================= */
-void sms_v2_load_thread(const char *key, const char *raw_num) {
-    SmsV2Runtime *rt = sms_v2_rt();
-    if (!rt || !key) return;
+static uint8 idx_before(const SmsV2IdxEnt *a, const SmsV2IdxEnt *b) {
+    if (a->time != b->time) return (a->time < b->time) ? 1u : 0u;
+    if (a->seq != b->seq) return (a->seq < b->seq) ? 1u : 0u;
+    return (a->rec_id < b->rec_id) ? 1u : 0u;
+}
 
-    cstr_copy(rt->cur_key, key, SMSV2_KEY_MAX);
-    cstr_copy(rt->cur_raw_num, raw_num ? raw_num : "", SMSV2_NUM_MAX);
+/* Shell sort sin memoria extra: O(n^1.3) para 1500 SMS, 0 B de heap */
+static void sort_thread_msgs(SmsV2Store *st, uint16 n) {
+    static const uint16 gaps[] = { 701u, 301u, 132u, 57u, 23u, 10u, 4u, 1u };
+    for (uint32 g = 0u; g < sizeof(gaps) / sizeof(gaps[0]); g++) {
+        uint16 gap = gaps[g];
+        for (uint16 i = gap; i < n; i++) {
+            uint16 v = st->thread_msgs[i];
+            uint16 j = i;
+            while (j >= gap && idx_before(&st->idx[v], &st->idx[st->thread_msgs[j - gap]])) {
+                st->thread_msgs[j] = st->thread_msgs[j - gap];
+                j = (uint16)(j - gap);
+            }
+            st->thread_msgs[j] = v;
+        }
+    }
+}
+
+static uint8 same_day(uint32 a, uint32 b) {
+    return (a / 86400u) == (b / 86400u) ? 1u : 0u;
+}
+
+static void decode_msg_from_idx(SmsV2Runtime *rt, SmsV2Msg *m, const SmsV2IdxEnt *e) {
+    MMISMS_STATE_T *cur = e->node;
+    sdk_SCI_MEMCLR(m, sizeof(*m));
+    m->record_id   = e->rec_id;
+    m->storage     = (uint8)(e->flags & 3u);
+    m->dual_sys    = (uint8)((e->flags >> 2) & 1u);
+    m->mo_mt       = e->mo_mt;
+    m->is_outgoing = (e->mo_mt >= MMISMS_MO_SEND_FAIL) ? 1u : 0u;
+    m->native_flag = cur ? cur->flag : 0u;
+    m->node_ptr    = cur;
+    m->time        = e->time;
+    m->seq         = e->seq;
+    if (e->mo_mt == MMISMS_MO_SEND_FAIL) m->status = 3u;
+    else if (e->mo_mt == MMISMS_MO_DRAFT) m->status = 4u;
+    else m->status = 0u;
+    if (!cur) return;
+
+    node_get_addr_ascii(cur, m->raw_num, SMSV2_NUM_MAX);
+    if (!rt->cur_raw_num[0] && m->raw_num[0]) cstr_copy(rt->cur_raw_num, m->raw_num, SMSV2_NUM_MAX);
+
+    uint8 full_ok = 0u;
+    uint16 total_len = decode_me_nv_tpdu_text(cur, m->body, SMSV2_MAX_MSG_CHARS, &full_ok);
+    m->body_full = full_ok;
+    m->part_count = (cur->longsms_max > 0u) ? cur->longsms_max : 1u;
+    MMISMS_STATE_T *part = cur->longsms_next;
+    uint8 pguard = 0u;
+    while (part && ((uint32)part >> 28) == 8u && pguard++ < 12u && total_len + 4u < SMSV2_MAX_MSG_CHARS) {
+        uint8 pfull = 0u;
+        uint16 add = decode_me_nv_tpdu_text(part, &m->body[total_len],
+                                            (uint16)(SMSV2_MAX_MSG_CHARS - total_len), &pfull);
+        total_len = (uint16)(total_len + add);
+        if (!pfull) m->body_full = 0u;
+        part = part->longsms_next;
+    }
+    m->body_len = total_len;
+    m->body[total_len] = 0u;
+}
+
+static void load_window(SmsV2Runtime *rt, uint16 start) {
+    SmsV2Store *st = rt->store;
     rt->msg_count = 0u;
     rt->async_loading = 0u;
     rt->async_body_idx = 0xFFFFu;
+    rt->async_node = PNULL;
+    if (!st || rt->tmsg_count == 0u) {
+        rt->win_start = 0u;
+        return;
+    }
+    if (start + SMSV2_WIN_MSGS > rt->tmsg_count) {
+        start = (rt->tmsg_count > SMSV2_WIN_MSGS) ? (uint16)(rt->tmsg_count - SMSV2_WIN_MSGS) : 0u;
+    }
+    rt->win_start = start;
+    for (uint16 k = 0u; k < SMSV2_WIN_MSGS && (uint16)(start + k) < rt->tmsg_count; k++) {
+        uint16 pos = (uint16)(start + k);
+        const SmsV2IdxEnt *e = &st->idx[st->thread_msgs[pos]];
+        SmsV2Msg *m = &rt->msgs[rt->msg_count++];
+        decode_msg_from_idx(rt, m, e);
+        m->day_break = (pos == 0u) ? 1u : (same_day(st->idx[st->thread_msgs[pos - 1u]].time, e->time) ? 0u : 1u);
+    }
+}
+
+void sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISMS_STATE_T *anchor) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !key) return;
+
+    if (key != rt->cur_key) cstr_copy(rt->cur_key, key, SMSV2_KEY_MAX);
+    if (raw_num != rt->cur_raw_num) cstr_copy(rt->cur_raw_num, raw_num ? raw_num : "", SMSV2_NUM_MAX);
+    rt->msg_count = 0u;
+    rt->tmsg_count = 0u;
+    rt->win_start = 0u;
+    rt->cur_thread_id = 0xFFFFu;
+    rt->async_loading = 0u;
+    rt->async_body_idx = 0xFFFFu;
+    rt->async_node = PNULL;
     sms_v2_lookup_contact_name(rt->cur_raw_num, rt->cur_name, &rt->cur_name_len, 30u);
 
-    if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
-        for (uint32 box = 1u; box <= 4u && rt->msg_count < SMSV2_MAX_THREAD_MSGS; box++) {
-            uint16 cnt = sdk_GetBoxCount(box);
-            if (cnt > 800u) cnt = 800u;
-            for (uint16 idx = 0u; idx < cnt && rt->msg_count < SMSV2_MAX_THREAD_MSGS; idx++) {
-                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
-                if (!node_is_valid_sms(cur)) continue;
+    sms_v2_rebuild_threads();  /* indice fresco (incluye SMS recien llegados/enviados) */
+    SmsV2Store *st = rt->store;
+    if (!st) return;
+    int32 tid = store_find_thread(st, rt->thread_count, rt->cur_key);
+    if (tid < 0) return;
+    rt->cur_thread_id = (uint16)tid;
 
-                uint32 flg = cur->flag;
-                uint8 mo_mt = (uint8)STATE_MO_MT(flg);
-                if (mo_mt < MMISMS_MT_NOT_READ || mo_mt > MMISMS_MO_DRAFT) continue;
+    uint16 n = 0u;
+    for (uint16 i = 0u; i < rt->idx_count; i++) {
+        if (st->idx[i].thread == (uint16)tid) st->thread_msgs[n++] = i;
+    }
+    sort_thread_msgs(st, n);
+    rt->tmsg_count = n;
+    if (rt->cur_name_len == 0u && n > 0u) {
+        const SmsV2IdxEnt *last = &st->idx[st->thread_msgs[n - 1u]];
+        if (last->node) sms_v2_lookup_contact_node(last->node, rt->cur_raw_num, rt->cur_name, &rt->cur_name_len, 30u);
+    }
 
-                char r_num[SMSV2_NUM_MAX];
-                char k_num[SMSV2_KEY_MAX];
-                node_get_addr_ascii(cur, r_num, sizeof(r_num));
-                sms_v2_normalize_number(r_num, k_num, sizeof(k_num));
-
-                if (!cstr_eq(k_num, key)) continue;
-
-                if (rt->cur_name_len == 0u) {
-                    sms_v2_lookup_contact_node(cur, r_num, rt->cur_name, &rt->cur_name_len, 30u);
-                }
-
-                SmsV2Msg *m = &rt->msgs[rt->msg_count++];
-                sdk_SCI_MEMCLR(m, sizeof(*m));
-                m->record_id   = cur->record_id;
-                m->storage     = (uint8)STATE_STORAGE(flg);
-                m->dual_sys    = (uint8)(STATE_DUAL_SYS(flg) & 1u);
-                m->mo_mt       = mo_mt;
-                m->is_outgoing = (mo_mt >= MMISMS_MO_SEND_FAIL) ? 1u : 0u;
-                m->native_flag = flg;
-                m->node_ptr    = cur;
-                cstr_copy(m->raw_num, r_num, SMSV2_NUM_MAX);
-                if (!rt->cur_raw_num[0] && r_num[0]) {
-                    cstr_copy(rt->cur_raw_num, r_num, SMSV2_NUM_MAX);
-                }
-                if (mo_mt == MMISMS_MO_SEND_FAIL) m->status = 3u;
-                else if (mo_mt == MMISMS_MO_DRAFT) m->status = 4u;
-                else m->status = 0u;
-
-                uint16 seq = 0u;
-                m->time = (m->storage == MN_SMS_STORAGE_ME)
-                          ? sms_v2_get_effective_time(cur->record_id, cur->time, &seq)
-                          : cur->time;
-                m->seq = seq;
-
-                uint8 full_ok = 0u;
-                uint16 total_len = decode_me_nv_tpdu_text(cur, m->body, SMSV2_MAX_MSG_CHARS, &full_ok);
-                m->body_full = full_ok;
-                m->part_count = (cur->longsms_max > 0u) ? cur->longsms_max : 1u;
-
-                MMISMS_STATE_T *part = cur->longsms_next;
-                uint8 pguard = 0u;
-                while (part && ((uint32)part >> 28) == 8u && pguard++ < 12u && total_len + 4u < SMSV2_MAX_MSG_CHARS) {
-                    uint8 pfull = 0u;
-                    uint16 add = decode_me_nv_tpdu_text(part, &m->body[total_len],
-                                                        (uint16)(SMSV2_MAX_MSG_CHARS - total_len), &pfull);
-                    total_len = (uint16)(total_len + add);
-                    if (m->part_count < 12u) m->part_count++;
-                    part = part->longsms_next;
-                }
-                m->body_len = total_len;
-                m->body[total_len] = 0u;
+    /* Ventana: la mas nueva, o la que contiene el mensaje ancla (al refrescar mientras se lee historial) */
+    uint16 start = (n > SMSV2_WIN_MSGS) ? (uint16)(n - SMSV2_WIN_MSGS) : 0u;
+    if (anchor) {
+        for (uint16 p = 0u; p < n; p++) {
+            if (st->idx[st->thread_msgs[p]].node == anchor) {
+                start = (p >= SMSV2_WIN_MSGS / 2u) ? (uint16)(p - SMSV2_WIN_MSGS / 2u) : 0u;
+                break;
             }
         }
     }
+    load_window(rt, start);
+}
 
-    /* Sort oldest -> newest ascending without 688B stack struct copy */
-    for (uint16 i = 0u; i + 1u < rt->msg_count; i++) {
-        for (uint16 j = (uint16)(i + 1u); j < rt->msg_count; j++) {
-            if (rt->msgs[j].time < rt->msgs[i].time ||
-                (rt->msgs[j].time == rt->msgs[i].time &&
-                 (rt->msgs[j].seq < rt->msgs[i].seq ||
-                  (rt->msgs[j].seq == rt->msgs[i].seq && rt->msgs[j].record_id < rt->msgs[i].record_id)))) {
-                memswap_bytes(&rt->msgs[i], &rt->msgs[j], (uint32)sizeof(SmsV2Msg));
-            }
-        }
+void sms_v2_load_thread(const char *key, const char *raw_num) {
+    sms_v2_load_thread_anchor(key, raw_num, PNULL);
+}
+
+/* Paginacion: dir < 0 = mensajes anteriores, dir > 0 = posteriores.
+ * Devuelve cuanto se corrio el indice de cada mensaje de la ventana (0 = no se movio). */
+int16 sms_v2_thread_page(int8 dir) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !rt->store || rt->tmsg_count <= SMSV2_WIN_MSGS) return 0;
+    uint16 old = rt->win_start;
+    uint16 ns = old;
+    if (dir < 0) {
+        if (old == 0u) return 0;
+        ns = (old > SMSV2_PAGE_MSGS) ? (uint16)(old - SMSV2_PAGE_MSGS) : 0u;
+    } else {
+        uint16 max_start = (uint16)(rt->tmsg_count - SMSV2_WIN_MSGS);
+        if (old >= max_start) return 0;
+        ns = (uint16)(old + SMSV2_PAGE_MSGS);
+        if (ns > max_start) ns = max_start;
     }
+    load_window(rt, ns);
+    return (int16)((int32)old - (int32)rt->win_start);
 }
 
 /* =========================================================================
@@ -837,7 +1107,7 @@ static void sync_system_unread_counters(void) {
     uint16 s0 = 0u, s1 = 0u;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         uint16 cnt = sdk_GetBoxCount(1u);
-        if (cnt > 800u) cnt = 800u;
+        if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
         for (uint16 idx = 0u; idx < cnt; idx++) {
             MMISMS_STATE_T *cur = sdk_GetOrderByBox(1u, idx);
             if (!node_is_valid_sms(cur)) continue;
@@ -859,7 +1129,7 @@ static void set_thread_read_state(const char *key, uint8 mark_read) {
     if (!key || !key[0]) return;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         uint16 cnt = sdk_GetBoxCount(1u);
-        if (cnt > 800u) cnt = 800u;
+        if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
         for (uint16 idx = 0u; idx < cnt; idx++) {
             MMISMS_STATE_T *cur = sdk_GetOrderByBox(1u, idx);
             if (!node_is_valid_sms(cur)) continue;
@@ -900,7 +1170,7 @@ void sms_v2_delete_message(uint16 rec_id, uint8 storage, uint8 dual_sys) {
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         for (uint32 box = 1u; box <= 4u; box++) {
             uint16 cnt = sdk_GetBoxCount(box);
-            if (cnt > 800u) cnt = 800u;
+            if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
             for (uint16 idx = 0u; idx < cnt; idx++) {
                 MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
                 if (!node_is_valid_sms(cur)) continue;
@@ -922,6 +1192,8 @@ void sms_v2_delete_message(uint16 rec_id, uint8 storage, uint8 dual_sys) {
     sdk_MNSMS_UpdateSmsStatus(dual_sys, storage, rec_id, MN_SMS_FREE_SPACE);
     if (storage == MN_SMS_STORAGE_ME && rec_id < MMISMS_MAX_ME_NUM_V2) {
         sms_v2_set_lock_nv8(rec_id, 0u);
+        SmsV2Runtime *rt = sms_v2_rt();
+        if (rt) rt->rtc_me[rec_id].valid = 0u; /* el rec_id puede reutilizarse: invalidar cache RTC */
     }
     sync_system_unread_counters();
 }
@@ -934,7 +1206,7 @@ void sms_v2_delete_thread(const char *key) {
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         for (uint32 box = 1u; box <= 4u; box++) {
             uint16 cnt = sdk_GetBoxCount(box);
-            if (cnt > 800u) cnt = 800u;
+            if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
             for (uint16 idx = 0u; idx < cnt; idx++) {
                 MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
                 if (!node_is_valid_sms(cur)) continue;
@@ -951,6 +1223,8 @@ void sms_v2_delete_thread(const char *key) {
                         sdk_MNSMS_UpdateSmsStatus(sim, st, seg->record_id, MN_SMS_FREE_SPACE);
                         if (st == MN_SMS_STORAGE_ME && seg->record_id < MMISMS_MAX_ME_NUM_V2) {
                             sms_v2_set_lock_nv8(seg->record_id, 0u);
+                            SmsV2Runtime *rtc = sms_v2_rt();
+                            if (rtc) rtc->rtc_me[seg->record_id].valid = 0u;
                         }
                         seg = seg->longsms_next;
                     }
@@ -964,9 +1238,9 @@ void sms_v2_delete_thread(const char *key) {
 void sms_v2_delete_selected_threads(void) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
-    for (uint16 i = 0u; i < rt->thread_count; i++) {
-        if (rt->threads[i].selected) {
-            sms_v2_delete_thread(rt->threads[i].key);
+    for (uint16 i = 0u; i < rt->list_count && rt->threads; i++) {
+        if (SMSV2_LT(rt, i).selected) {
+            sms_v2_delete_thread(SMSV2_LT(rt, i).key);
         }
     }
     rt->multi_del_mode = 0u;
@@ -978,7 +1252,7 @@ void sms_v2_get_me_usage(uint16 *used_out, uint16 *max_out) {
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         for (uint32 box = 1u; box <= 4u; box++) {
             uint16 cnt = sdk_GetBoxCount(box);
-            if (cnt > 800u) cnt = 800u;
+            if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
             for (uint16 idx = 0u; idx < cnt; idx++) {
                 MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
                 if (node_is_valid_sms(cur) && STATE_STORAGE(cur->flag) == MN_SMS_STORAGE_ME) {
@@ -1022,7 +1296,7 @@ uint8 sms_v2_resolve_send_sim(const char *key, uint8 *need_ask_out) {
     if (p->pref_sim == SIM_PREF_2) return 1u;
     if (p->pref_sim == SIM_PREF_SAME_ORIG && key && key[0]) {
         SmsV2Runtime *rt = sms_v2_rt();
-        if (rt) {
+        if (rt && rt->threads) {
             for (uint16 i = 0u; i < rt->thread_count; i++) {
                 if (cstr_eq(rt->threads[i].key, key)) {
                     return rt->threads[i].last_sim & 1u;
@@ -1075,7 +1349,15 @@ uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, ui
     }
 
     /* Stamp outgoing local RTC timestamp on UI optimistically */
-    if (rt->msg_count < SMSV2_MAX_THREAD_MSGS) {
+    if (rt->msg_count >= SMSV2_WIN_MSGS) {
+        /* Ventana llena: descartar la burbuja mas vieja para mostrar la nueva */
+        for (uint16 i = 1u; i < rt->msg_count; i++) {
+            sdk_SCI_MEMCPY(&rt->msgs[i - 1u], &rt->msgs[i], (uint32)sizeof(SmsV2Msg));
+        }
+        rt->msg_count--;
+        rt->win_start++;
+    }
+    {
         SmsV2Msg *m = &rt->msgs[rt->msg_count++];
         sdk_SCI_MEMCLR(m, sizeof(*m));
         m->dual_sys    = sim;
@@ -1084,6 +1366,8 @@ uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, ui
         m->status      = 1u; /* Sending... */
         m->time        = sms_v2_now_rtc();
         m->seq         = sms_v2_next_seq();
+        m->day_break   = (rt->msg_count < 2u || (rt->msgs[rt->msg_count - 2u].time / 86400u) != (m->time / 86400u)) ? 1u : 0u;
+        m->body_full   = 1u;
         cstr_copy(m->raw_num, raw_num, SMSV2_NUM_MAX);
         uint16 ml = (cp < SMSV2_MAX_MSG_CHARS) ? cp : (uint16)(SMSV2_MAX_MSG_CHARS - 1u);
         sdk_SCI_MEMCPY(m->body, rt->last_send_body, (uint32)ml * sizeof(wchar));

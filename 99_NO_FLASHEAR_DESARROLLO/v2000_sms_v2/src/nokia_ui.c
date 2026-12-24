@@ -251,11 +251,12 @@ void nokia_draw_text_clipped(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, in
     msdk_guistr_draw_text_in_rect(dev, &disp, &clip, &mstr, &st, GUISTR_STATE_V05, nokia_has_rtl(wstr, len));
 }
 
+__attribute__((noinline))
 void nokia_draw_ascii(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, int16 x1, int16 y1,
                       const char *s, uint16 font, Color888 color888, uint32 align) {
     if (!s || !s[0]) return;
-    wchar buf[96];
-    uint16 len = nokia_ascii_to_wstr(s, buf, 96u);
+    wchar buf[48]; /* etiquetas cortas (<= 47 car.); antes 96 = 192 B de pila en cada pill */
+    uint16 len = nokia_ascii_to_wstr(s, buf, 48u);
     nokia_draw_text(dev, x0, y0, x1, y1, buf, len, font, color888, align);
 }
 

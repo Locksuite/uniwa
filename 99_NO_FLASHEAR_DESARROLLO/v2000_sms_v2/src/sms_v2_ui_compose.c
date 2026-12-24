@@ -136,6 +136,7 @@ static void get_options_list(SmsV2OptSrc src, const char * const **items_out, ui
     };
     static const char * const thr_in_opts[] = {
         "Enviar mensaje",
+        "Dictar por voz",
         "Insertar plantilla",
         "Insertar emoticono",
         "Insertar contacto",
@@ -155,6 +156,7 @@ static void get_options_list(SmsV2OptSrc src, const char * const **items_out, ui
     };
     static const char * const cmp_opts[] = {
         "Enviar ahora",
+        "Dictar por voz",
         "Elegir de agenda",
         "Insertar contacto",
         "Guardar contacto",
@@ -164,9 +166,9 @@ static void get_options_list(SmsV2OptSrc src, const char * const **items_out, ui
         "Descartar borrador"
     };
 
-    if (src == OPT_SRC_THREAD_INPUT) { *items_out = thr_in_opts; *cnt_out = 9u; }
+    if (src == OPT_SRC_THREAD_INPUT) { *items_out = thr_in_opts; *cnt_out = 10u; }
     else if (src == OPT_SRC_THREAD_MSG) { *items_out = thr_msg_opts; *cnt_out = 6u; }
-    else if (src == OPT_SRC_COMPOSE) { *items_out = cmp_opts; *cnt_out = 8u; }
+    else if (src == OPT_SRC_COMPOSE) { *items_out = cmp_opts; *cnt_out = 9u; }
     else if (src == OPT_SRC_TEMPLATES) { get_quick_templates(items_out, cnt_out); }
     else if (src == OPT_SRC_EMOJIS) { get_emoticons_list(items_out, PNULL, cnt_out); }
     else { *items_out = list_opts; *cnt_out = 12u; }
@@ -199,8 +201,8 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
 
             const char *disp_items[12];
             for (uint16 k = 0u; k < cnt && k < 12u; k++) disp_items[k] = items[k];
-            if (rt->opt_src == OPT_SRC_LIST && rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
-                disp_items[1] = (rt->threads[rt->list_sel].unread_cnt > 0u) ? "Marcar como leido" : "Marcar como no leido";
+            if (rt->opt_src == OPT_SRC_LIST && rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
+                disp_items[1] = (SMSV2_LT(rt, rt->list_sel).unread_cnt > 0u) ? "Marcar como leido" : "Marcar como no leido";
             }
             draw_menu_rows(&dev, disp_items, cnt, rt->opt_sel, UI_BODY_Y0, 31, &f);
             sms_v2_draw_softkeys(&dev, PNULL, w_sel, w_bk);
@@ -234,15 +236,15 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                 switch (sel) {
                     case 0: sms_v2_open_compose("", PNULL, 0u); break;
                     case 1:
-                        if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
-                            SmsV2ThreadSummary *t = &rt->threads[rt->list_sel];
+                        if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
+                            SmsV2ThreadSummary *t = &SMSV2_LT(rt, rt->list_sel);
                             if (t->unread_cnt > 0u) sms_v2_mark_thread_read(t->key);
                             else sms_v2_mark_thread_unread(t->key);
                             msdk_mmk_post_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL, 0u);
                         }
                         break;
                     case 2:
-                        if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
+                        if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
                             static const wchar dt[] = { 'E','l','i','m','i','n','a','r',0 };
                             static const wchar db[] = { 'B','o','r','r','a','r',' ','c','o','n','v','e','r','s','a','c','i',0x00F3,'n','?',0 };
                             sms_v2_open_dialog(DLG_CONFIRM_DEL_THREAD, dt, db, (uint16)rt->list_sel, 0u);
@@ -251,7 +253,7 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                     case 3:
                         rt->multi_del_mode = 1u;
                         if (rt->list_sel < 0) rt->list_sel = 0;
-                        for (uint16 i = 0u; i < rt->thread_count; i++) rt->threads[i].selected = 0u;
+                        for (uint16 i = 0u; i < rt->list_count; i++) SMSV2_LT(rt, i).selected = 0u;
                         msdk_mmk_post_win_msg(WIN_ID_SMSV2_LIST, MSG_FULL_PAINT, PNULL, 0u);
                         break;
                     case 4:
@@ -281,6 +283,8 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                     default: break;
                 }
             } else if (src == OPT_SRC_THREAD_INPUT) {
+                if (sel == 1) { sms_v2_open_voice(0u); return 1u; } /* Dictar por voz */
+                if (sel > 1) sel--;
                 switch (sel) {
                     case 0: msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_KEYDOWN_WEB, PNULL, 0u); break;
                     case 1:
@@ -350,6 +354,8 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                     default: break;
                 }
             } else if (src == OPT_SRC_COMPOSE) {
+                if (sel == 1) { sms_v2_open_voice(1u); return 1u; } /* Dictar por voz */
+                if (sel > 1) sel--;
                 switch (sel) {
                     case 0: msdk_mmk_post_win_msg(WIN_ID_SMSV2_COMPOSE, MSG_KEYDOWN_WEB, PNULL, 0u); break;
                     case 1:
@@ -601,6 +607,28 @@ static uint32 compose_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
             sms_v2_sync_im_mode_from_ctrl(rt->cmp_edit_handle, rt);
             draw_compose_screen_ex(win_id, 0u);
             return 1u;
+        case MSG_KEYLONG_WEB:
+            sms_v2_open_voice(1u);
+            return 1u;
+        case MSG_SMSV2_VOICE_TEXT: {
+            sync_compose_body_from_ctrl(rt);
+            uint16 cur_len = rt->cmp_body_len;
+            if (cur_len > 0u && rt->cmp_body[cur_len - 1u] != ' ' && cur_len + 1u < SMSV2_MAX_MSG_CHARS) {
+                rt->cmp_body[cur_len++] = ' ';
+            }
+            for (uint16 i = 0u; i < rt->voice_text_len && cur_len + 1u < SMSV2_MAX_MSG_CHARS; i++) {
+                rt->cmp_body[cur_len++] = rt->voice_text[i];
+            }
+            rt->cmp_body[cur_len] = 0u;
+            rt->cmp_body_len = cur_len;
+            rt->cmp_focus_field = 1u;
+            if (mmi_ctrl_is_valid(rt->cmp_edit_handle)) {
+                msdk_edit_set_string(rt->cmp_edit_handle, rt->cmp_body, cur_len);
+                sms_v2_set_edit_active(rt->cmp_edit_handle, 1u);
+            }
+            draw_compose_screen(win_id);
+            return 1u;
+        }
         case MSG_SMSV2_PB_PICKED: {
             uint8 *dest = (uint8 *)sdk_SCI_ALLOCA(0x1034u, "cmp", 1u);
             if (dest) {
@@ -1076,8 +1104,8 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 if (p16 == 0xFFFFu) {
                     sms_v2_delete_thread(rt->cur_key);
                     msdk_mmk_close_win(WIN_ID_SMSV2_THREAD);
-                } else if (p16 < rt->thread_count) {
-                    sms_v2_delete_thread(rt->threads[p16].key);
+                } else if (p16 < rt->list_count) {
+                    sms_v2_delete_thread(SMSV2_LT(rt, p16).key);
                     msdk_mmk_post_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL, 0u);
                 }
             } else if (kind == DLG_CONFIRM_DEL_MULTI) {

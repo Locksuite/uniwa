@@ -75,6 +75,13 @@ uint32 sms_v2_get_effective_time(uint16 rec_id, uint32 stock_time, uint16 *seq_o
             }
         }
     }
+    /* Sin sello RTC propio: cachear tambien el resultado negativo. Antes cada reconstruccion
+     * de la lista releia de flash el registro NV de CADA SMS sin sello (hasta 1500 lecturas). */
+    if (rec_id < MMISMS_MAX_ME_NUM_V2 && rt) {
+        rt->rtc_me[rec_id].valid   = 1u;
+        rt->rtc_me[rec_id].seq     = rec_id;
+        rt->rtc_me[rec_id].rtc_sec = stock_time;
+    }
     if (seq_out) *seq_out = (uint16)(rec_id & 0xFFFFu);
     return stock_time;
 }

@@ -141,7 +141,7 @@ static uint32 find_newest_unread(char *key_out, char *raw_out, uint32 *distinct_
     if (!sdk_SMS_IsInit() && !sdk_SMS_IsOrderReady()) return 0u;
 
     uint16 cnt = sdk_GetBoxCount(1u);
-    if (cnt > 800u) cnt = 800u;
+    if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
 
     uint32 best_t = 0u, any = 0u, unread_t = 0u, unread_any = 0u, dcnt = 0u;
     char first_k[SMSV2_KEY_MAX], best_k[SMSV2_KEY_MAX], best_raw[SMSV2_NUM_MAX];
@@ -430,8 +430,7 @@ void sms_v2_hook_status_rep(const void *sig) {
 }
 
 /* --- Hook 6: Naked Trampoline for EnterMessageBoxWin (0x8838b124) --- */
-__attribute__((naked)) static void enter_box_stock_resume(uint32 box_type) {
-    (void)box_type;
+__attribute__((naked)) static void enter_box_stock_resume(uint32 box_type __attribute__((unused))) {
     __asm__ volatile(
         ".syntax unified\n\t"
         ".thumb\n\t"
