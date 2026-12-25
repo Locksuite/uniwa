@@ -287,30 +287,26 @@ static void scenario_voice(void) {
     printf("\n[8] Dictado por voz (backend %s)\n", sms_v2_voice_backend()->name);
     SmsV2Runtime *rt = sms_v2_rt();
     open_list_pos(find_list_pos("1166667777")); /* Laura */
-    host_key(MSG_KEYLONG_WEB); /* mantener OK = dictar */
-    CHECK(host_top_win() == WIN_SMSV2_VOICE, "se abre la pantalla de dictado");
 #if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_SIMULATED
-    CHECK(rt->voice_state == VOICE_READY, "estado listo");
-    shot("09_voz_lista");
-    host_key(MSG_KEYDOWN_WEB);
+    host_press(KEY_WEB); /* caja vacia: la tecla central dice "Dictar" */
+    CHECK(host_top_win() == WIN_SMSV2_VOICE && rt->voice_state == VOICE_RECORDING, "tecla central con la caja vacia: graba al instante");
     host_tick(2300);
-    CHECK(rt->voice_state == VOICE_RECORDING, "grabando");
-    shot("10_voz_grabando");
-    host_key(MSG_KEYDOWN_WEB);
-    host_tick(1200);
-    CHECK(rt->voice_state == VOICE_DONE, "texto transcripto");
-    shot("11_voz_lista_para_insertar");
-    host_key(MSG_KEYDOWN_WEB);
-    host_pump();
-    CHECK(host_top_win() == WIN_SMSV2_THREAD, "vuelve al hilo");
+    shot("09_voz_grabando");
+    host_press(KEY_WEB);
+    host_tick(200);
+    CHECK(rt->voice_state == VOICE_TRANSCRIBING, "transcribiendo");
+    shot("10_voz_transcribiendo");
+    host_tick(1500);
+    CHECK(host_top_win() == WIN_SMSV2_THREAD, "vuelve solo al hilo");
     CHECK(rt->pending_reply_len > 10, "texto insertado en la respuesta (%u car.)", rt->pending_reply_len);
     host_key(MSG_FULL_PAINT);
-    shot("12_voz_insertado");
+    shot("11_voz_insertado");
 #else
-    CHECK(rt->voice_state == VOICE_UNAVAILABLE, "sin backend: pantalla explicativa, sin llamadas de audio");
+    host_press(KEY_OK); host_press(KEY_DOWN); host_press(KEY_WEB); /* Opciones > Dictar */
+    CHECK(host_top_win() == WIN_SMSV2_VOICE && rt->voice_state == VOICE_UNAVAILABLE, "sin backend: pantalla explicativa, sin llamadas de audio");
     CHECK(host_stats()->calls_unsimulated == 0, "ninguna API de audio invocada");
     shot("09_voz_no_disponible");
-    host_key(MSG_KEYDOWN_WEB);
+    host_press(KEY_WEB);
     CHECK(host_top_win() == WIN_SMSV2_THREAD, "OK vuelve al hilo");
 #endif
     rt->pending_reply_len = 0;

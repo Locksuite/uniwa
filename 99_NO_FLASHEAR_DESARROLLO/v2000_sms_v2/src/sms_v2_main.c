@@ -1,12 +1,15 @@
 #include "sms_v2.h"
+#ifndef V2000_HOST_SIM /* el simulador host no incluye las apps de calendario */
 #include "../apps/hebrew_cal/hebrew_cal.h"
 #include "../apps/zmanim/zmanim.h"
+#endif
 
 /* =========================================================================
  * Stock V05 Entry Points, NV1500/RTC Bridges & Hook Trampolines
  * Zero .data / zero .bss compliant.
  * ========================================================================= */
 
+#ifndef V2000_HOST_SIM
 /* Freestanding intrinsics emitted by GCC struct copies/clears */
 __attribute__((used)) void *memcpy(void *dst, const void *src, size_t n) {
     uint8 *d = (uint8 *)dst;
@@ -35,6 +38,8 @@ __attribute__((used)) void *memset(void *dst, int c, size_t n) {
     return dst;
 }
 
+#endif /* !V2000_HOST_SIM */
+
 /* Classic SMS main menu window ID (verified at 0x88b72ce8) */
 #define MMISMS_CLASSIC_MAINMENU_WIN_ID 0x00000043u
 
@@ -58,6 +63,9 @@ uint16 sms_v2_hook_font_conv(uint16 size) {
 }
 
 /* Resume Stock EnterMainSms (0x8836f6d2) when SMS subsystem is not yet ready */
+#ifdef V2000_HOST_SIM
+static void enter_main_stock_resume(void) { }
+#else
 __attribute__((naked)) static void enter_main_stock_resume(void) {
     __asm__ volatile(
         ".syntax unified\n\t"
@@ -68,6 +76,7 @@ __attribute__((naked)) static void enter_main_stock_resume(void) {
         "bx     r12\n\t"
     );
 }
+#endif
 
 void sms_v2_hook_enter_main(void) {
     SmsV2Runtime *rt = sms_v2_rt();
@@ -118,15 +127,9 @@ void sms_v2_hook_show_msg(void *read_buf) {
     MMISMS_STATE_T *st = sdk_GetCurOrderId();
     if (st && ((uint32)st >> 28) == 8u) {
         char raw[SMSV2_NUM_MAX], key[SMSV2_KEY_MAX];
-        uint32 sim = 0u;
-        sdk_SCI_MEMCLR(raw, sizeof(raw));
-        if (sdk_GetAddrByOrder(st, &sim, raw, sizeof(raw) - 1u) > 0u && raw[0]) {
+        sms_v2_node_addr(st, raw, sizeof(raw)); /* tambien remitentes alfanumericos (SUBE, bancos) */
+        if (raw[0]) {
             sms_v2_normalize_number(raw, key, sizeof(key));
-            if (!key[0]) {
-                uint32 i = 0u;
-                while (raw[i] && i + 1u < SMSV2_KEY_MAX) { key[i] = raw[i]; i++; }
-                key[i] = '\0';
-            }
             sms_v2_open_thread(key, raw);
             return;
         }
@@ -153,15 +156,10 @@ static uint32 find_newest_unread(char *key_out, char *raw_out, uint32 *distinct_
         MMISMS_STATE_T *st = sdk_GetOrderByBox(1u, i);
         if (!st || ((uint32)st >> 28) != 8u || STATE_BOX(st->flag) != 0u) continue;
         char raw[SMSV2_NUM_MAX], k[SMSV2_KEY_MAX];
-        uint32 sim = 0u;
-        sdk_SCI_MEMCLR(raw, sizeof(raw));
-        if (sdk_GetAddrByOrder(st, &sim, raw, sizeof(raw) - 1u) == 0u || !raw[0]) continue;
+        /* Antes se salteaban los remitentes alfanumericos (GetAddrByOrder devuelve 0 para ellos) y
+         * "Leer" abria la conversacion equivocada. */
+        sms_v2_node_addr(st, raw, sizeof(raw));
         sms_v2_normalize_number(raw, k, sizeof(k));
-        if (!k[0]) {
-            uint32 j = 0u;
-            while (raw[j] && j + 1u < SMSV2_KEY_MAX) { k[j] = raw[j]; j++; }
-            k[j] = '\0';
-        }
         uint32 tm = st->time;
         uint8 mo_mt = (uint8)STATE_MO_MT(st->flag);
         if (mo_mt == MMISMS_MT_NOT_READ || mo_mt == MMISMS_MT_SR_NOT_READ) {
@@ -388,6 +386,7 @@ uint32 sms_v2_hook_bootread_me(uint16 rec_id, uint32 *time_ptr) {
     return (uint32)sms_v2_nv17_get_nibble(rec_id);
 }
 
+#ifndef V2000_HOST_SIM /* de aca en adelante: trampolines ARM y direcciones crudas de Stock */
 /* --- Hook 5: Signal Switch Wrappers (Send CNF / Incoming MT / Status Report) --- */
 void sms_v2_hook_send_cnf(const uint8 *sig) {
     typedef void (*FnStockSendCnf)(const void *);
@@ -504,3 +503,4 @@ uint32 v2000_hook_mainmenu_get_item(uint32 menu_id, uint32 group_id, uint32 *ite
     }
     return sdk_MainMenu_GetStaticItemData(menu_id, group_id, item_out);
 }
+#endif /* !V2000_HOST_SIM */

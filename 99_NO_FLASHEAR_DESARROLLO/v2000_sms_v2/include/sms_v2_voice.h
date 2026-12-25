@@ -6,56 +6,78 @@
 /* =========================================================================
  * Dictado por voz en Mensajes ("Hablar y que se escriba")
  *
- * El V2000 NO puede transcribir voz por si solo: 48 MiB de RAM, 1 nucleo
- * Cortex-A7 sin NEON (ARCHIVO_MAESTRO 4.5: Vosk/Whisper/Gboard necesitan
- * 100-300 MB). La transcripcion la hace otro equipo:
- *   - BT SPP -> app compañera en un Android cercano (0 datos), o
- *   - 4G -> servidor propio de STT (TLS 1.2, IP en lista blanca).
+ * El V2000 no puede transcribir voz por si solo (48 MiB de RAM, un nucleo). El
+ * telefono graba y manda el audio por 4G a un servidor de dictado propio, que
+ * devuelve el texto. Ver 99_NO_FLASHEAR_DESARROLLO/dictado/.
  *
- * Este modulo separa la UI (lista y probada en simulador) del "backend"
- * que graba y transcribe. Ninguna API de audio/BT/red de Stock V05 esta en
- * mocor_abi_catalog.json todavia, asi que en la ROM real el backend por
- * defecto es NONE: la opcion aparece y explica que falta, sin llamar a
- * ninguna direccion sin verificar (regla AGENTS.md).
+ * Este modulo es la UI y su maquina de estados. Quien graba y transcribe es un
+ * "backend" con funciones que NUNCA bloquean. En la ROM real el backend por
+ * defecto es NONE: la opcion explica que falta y no se llama a ninguna API de
+ * audio o red sin verificar (regla de AGENTS.md).
  * ========================================================================= */
 
 #define SMSV2_VOICE_BACKEND_NONE      0   /* ROM real: solo UI, sin llamadas de audio */
 #define SMSV2_VOICE_BACKEND_SIMULATED 1   /* solo simulador host: graba/transcribe falso */
-#define SMSV2_VOICE_BACKEND_BT_SPP    2   /* futuro: requiere APIs verificadas (ver voice_api_probe.py) */
+#define SMSV2_VOICE_BACKEND_BT_SPP    2   /* reservado: puente Bluetooth */
+#define SMSV2_VOICE_BACKEND_RED       3   /* servidor de dictado por 4G (src/sms_v2_voice_red.c) */
 
 #ifndef SMSV2_VOICE_BACKEND
 #define SMSV2_VOICE_BACKEND SMSV2_VOICE_BACKEND_NONE
 #endif
 
-#if (SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_BT_SPP) && !defined(SMSV2_VOICE_APIS_VERIFIED)
-#error "Backend BT SPP: primero verificar las APIs con voice_api_probe.py y definir SMSV2_VOICE_APIS_VERIFIED"
+#if ((SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_BT_SPP) || (SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_RED)) \
+    && !defined(SMSV2_VOICE_APIS_VERIFIED) && !defined(V2000_HOST_SIM)
+#error "Dictado real: primero verificar en el binario las APIs de audio y red y definir SMSV2_VOICE_APIS_VERIFIED"
 #endif
 
 typedef enum {
     VOICE_IDLE         = 0,
-    VOICE_UNAVAILABLE  = 1,  /* backend NONE o sin puente: pantalla explicativa */
-    VOICE_READY        = 2,  /* "Pulsa OK y habla" */
+    VOICE_UNAVAILABLE  = 1,  /* sin backend: pantalla explicativa */
     VOICE_RECORDING    = 3,
     VOICE_TRANSCRIBING = 4,
-    VOICE_DONE         = 5,  /* texto listo: OK lo inserta */
-    VOICE_ERROR        = 6
+    VOICE_ERROR        = 6   /* el audio se conserva: Reintentar no pide volver a hablar */
 } SmsV2VoiceState;
 
-#define SMSV2_VOICE_MAX_DS   300u  /* 30 s maximo por dictado */
-#define SMSV2_VOICE_TEXT_MAX 160u
+typedef enum {
+    VOICE_ERR_NONE      = 0,
+    VOICE_ERR_NET       = 1, /* sin red o servidor inalcanzable */
+    VOICE_ERR_SERVER    = 2, /* el servidor no pudo transcribir */
+    VOICE_ERR_NO_SPEECH = 3, /* no se escucho voz */
+    VOICE_ERR_MIC       = 4  /* microfono ocupado */
+} SmsV2VoiceErr;
+
+#define VOICE_POLL_WAIT  0u
+#define VOICE_POLL_DONE  1u
+#define VOICE_POLL_ERROR 2u
+
+#define VOICE_PROGRESS_SERVER 101u  /* audio entregado: el servidor esta escribiendo */
+#define VOICE_PROGRESS_NO_NET 255u  /* sin señal: el backend reintenta solo */
+
+#define SMSV2_VOICE_MAX_DS   1200u /* 120 s maximo por dictado */
+#define SMSV2_VOICE_IDLE_DS  450u  /* 45 s sin ningun avance = error (con el audio guardado) */
+#define SMSV2_VOICE_AUTO_RETRY 2u  /* reintentos automaticos antes de preguntar */
+#define SMSV2_VOICE_TEXT_MAX 1600u /* ~2 min de habla; lo que no entra en un SMS queda en espera */
 
 /* Contrato del backend: todas las funciones son no bloqueantes. */
 typedef struct {
     const char *name;
-    uint8  (*available)(void);                 /* 1 si hay puente/servidor listo */
-    uint8  (*start)(void);                     /* empieza a capturar micro */
-    uint8  (*level)(void);                     /* 0..7 para el vumetro */
-    uint8  (*stop_and_transcribe)(void);       /* corta y pide el texto (asincrono) */
-    uint8  (*poll_result)(wchar *out, uint16 cap, uint16 *len_out); /* 1 = listo, 2 = error */
-    void   (*cancel)(void);
+    uint8  (*available)(void);   /* 1 si se puede dictar (config y APIs listas) */
+    uint8  (*start)(void);       /* empieza a capturar el microfono; descarta el audio anterior */
+    void   (*tick)(void);        /* cada 100 ms mientras la pantalla de dictado esta abierta */
+    uint8  (*level)(void);       /* 0..7 para el vumetro */
+    uint8  (*stop)(void);        /* corta la grabacion y pide el texto (asincrono) */
+    uint8  (*poll)(wchar *out, uint16 cap, uint16 *len_out); /* VOICE_POLL_* */
+    uint8  (*progress)(void);    /* 0..100 % enviado, VOICE_PROGRESS_SERVER o _NO_NET */
+    uint8  (*last_error)(void);  /* SmsV2VoiceErr */
+    uint8  (*retry)(void);       /* reenvia el MISMO audio; 0 si no hay audio guardado */
+    void   (*cancel)(void);      /* corta todo y descarta el audio */
 } SmsV2VoiceBackend;
 
 const SmsV2VoiceBackend *sms_v2_voice_backend(void);
+#if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_RED
+const SmsV2VoiceBackend *sms_v2_voice_backend_red(void);
+#endif
+uint8 sms_v2_voice_ready(void);
 void sms_v2_open_voice(uint8 target_compose);
 
 #endif /* SMS_V2_VOICE_H */

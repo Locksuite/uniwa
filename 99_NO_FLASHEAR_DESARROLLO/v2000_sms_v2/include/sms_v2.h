@@ -42,8 +42,8 @@
 #define MSG_SMSV2_SIM_PICKED   0xE904u
 #define MSG_SMSV2_VOICE_TEXT   0xE905u  /* texto dictado listo para insertar (param = len) */
 
-/* Pulsacion larga de la tecla central (base y tecla verificadas en v2000_sdk.h) */
-#define MSG_KEYLONG_WEB        (MSG_KEYLONG_BASE | KEY_WEB)
+/* Atajo de dictado con texto ya escrito: mantener '#' (MSG_KEYLONG_HASH de v2000_sdk.h).
+ * No se usa la tecla central larga: KEYDOWN_WEB llega primero y ya habria enviado el SMS. */
 
 /* Fixed Screen Geometry (240x320) respecting native 18px Nokia StatusBar (y=0..17) */
 #define UI_STATUS_H NOKIA_STATUS_H
@@ -78,9 +78,11 @@
 #define SMSV2_WIN_MSGS        20u       /* mensajes decodificados en RAM (ventana) */
 #define SMSV2_PAGE_MSGS       12u       /* paso de paginacion (solapa 8) */
 #define SMSV2_MAX_THREAD_MSGS SMSV2_WIN_MSGS
-#define SMSV2_MAX_MSG_CHARS   320u      /* Max decoded display chars per message */
+#define SMSV2_MAX_MSG_CHARS   320u      /* Tope de escritura/envio (319 car. utiles) */
+#define SMSV2_BODY_CHARS      640u      /* Tope de lectura por mensaje (4 partes GSM-7) */
+#define SMSV2_WRAP_LINES      44u       /* renglones por burbuja (640 car. en fuente grande) */
 #define SMSV2_MAX_DRAFTS      12u
-#define SMSV2_DRAFT_CHARS     160u
+#define SMSV2_DRAFT_CHARS     SMSV2_MAX_MSG_CHARS /* un borrador nunca recorta lo escrito */
 #define SMSV2_NUM_MAX         32u
 #define SMSV2_KEY_MAX         24u
 
@@ -153,6 +155,8 @@ typedef struct {
     uint8  selected;                 /* Multi-delete checkbox */
     uint8  is_orphan_draft;          /* "Sin destinatario" */
     uint8  lazy_flags;               /* bit0 = nombre resuelto, bit1 = preview resuelto */
+    MMISMS_STATE_T *prev_node;       /* nodo del que salio preview (cache entre reconstrucciones) */
+    uint32 prev_time;
 } SmsV2ThreadSummary;
 
 typedef struct {
@@ -173,7 +177,7 @@ typedef struct {
     MMISMS_STATE_T *node_ptr;
     char   raw_num[SMSV2_NUM_MAX];
     uint16 body_len;
-    wchar  body[SMSV2_MAX_MSG_CHARS];
+    wchar  body[SMSV2_BODY_CHARS];
 } SmsV2Msg;
 
 #define SMSV2_LAZY_NAME    0x01u
@@ -237,7 +241,8 @@ typedef enum {
     OPT_SRC_THREAD_MSG   = 3,
     OPT_SRC_COMPOSE      = 4,
     OPT_SRC_TEMPLATES    = 5,
-    OPT_SRC_EMOJIS       = 6
+    OPT_SRC_EMOJIS       = 6,
+    OPT_SRC_THREAD_MSG_OK = 7  /* mensaje que no fallo: sin "Reintentar" (se fija al abrir el menu) */
 } SmsV2OptSrc;
 
 /* Runtime State allocated dynamically via SCI_ALLOCA and anchored at 0x81AD0890 */
@@ -290,6 +295,10 @@ typedef struct {
     uint8  marquee_tick;
     uint16 marquee_off_px;
     uint8  thread_timer_id;
+    uint8  thread_text_handled; /* 1 = al cerrar el hilo no volver a guardar el borrador */
+    uint8  hash_down;           /* '#' recien pulsado: KEYLONG debe deshacer el cambio de modo */
+    uint8  mode_before_hash;
+    uint32 im_before_hash;
     uint8  list_timer_id;
     MmiCtrlHandle edit_ctrl_handle;
     uint8  cur_input_mode;  /* Displayed mode [T9]/[Abc]/[abc]/[ABC]/[123] */
@@ -304,7 +313,7 @@ typedef struct {
     uint16 cmp_body_len;
     MmiCtrlHandle cmp_edit_handle;
     uint8  cmp_focus_field; /* 0 = To field, 1 = Body field */
-    uint8  cmp_from_orphan;
+    char   cmp_orphan_key[SMSV2_KEY_MAX]; /* != "" si se esta editando ese borrador sin destinatario */
     uint8  cmp_sent_or_discarded;
     uint8  pb_pick_mode;    /* 0=Compose To, 1=Compose Insert, 2=Thread Insert */
 
@@ -312,6 +321,8 @@ typedef struct {
     SmsV2OptSrc opt_src;
     SmsV2OptSrc opt_return_src;
     int16  opt_sel;
+    char   opt_key[SMSV2_KEY_MAX]; /* conversacion elegida al abrir Opciones de la lista */
+    uint8  opt_unread;      /* 1 = el menu ofrece "Marcar como leido" (se fija al abrirlo) */
     uint8  set_sel;
     uint8  set_sub_sim;     /* 0=General, 1=SIM1, 2=SIM2 */
 
@@ -319,32 +330,51 @@ typedef struct {
     uint8  dlg_sel;
     uint16 dlg_param_u16;
     uint32 dlg_param_u32;
+    /* Identidad de lo que confirma el dialogo: si entra un SMS mientras esta abierto,
+     * las posiciones cambian; borrar por posicion borraria otra cosa. */
+    char   dlg_key[SMSV2_KEY_MAX];
+    uint16 dlg_rec_id;
+    uint8  dlg_storage;
+    uint8  dlg_dual_sys;
     wchar  dlg_title[32];
     wchar  dlg_text[256];
     char   last_send_num[SMSV2_NUM_MAX];
     wchar  last_send_body[SMSV2_MAX_MSG_CHARS];
     uint16 last_send_len;
+    uint32 last_send_time;   /* si la confirmacion no llega en 5 min, dejar de esperarla */
 
     /* Async ReadByOrder state & shared heap scratch buffers (avoid task stack bloat!) */
     uint8  async_loading;
     uint16 async_body_idx;
     MMISMS_STATE_T *async_node; /* nodo pedido a ReadByOrder (la ventana puede moverse) */
 
+    /* Foto de la cabeza de enviados/fallidos: detecta si el envio creo un registro nuevo */
+    MMISMS_STATE_T *sent_head[2];
+    uint32 sent_head_time[2];
+    uint16 sent_head_rec[2];
+
     /* Dictado por voz (sms_v2_voice.c) */
     uint8  voice_state;     /* SmsV2VoiceState */
+    uint8  voice_err;       /* SmsV2VoiceErr */
     uint8  voice_target;    /* 0 = hilo, 1 = redaccion */
     uint16 voice_elapsed_ds;/* decimas de segundo grabando */
     uint8  voice_timer_id;
     uint8  voice_level;     /* 0..7 vumetro */
+    uint8  voice_retries;   /* reintentos automaticos ya hechos con el mismo audio */
+    uint16 voice_idle_ds;   /* decimas sin avance mientras transcribe */
+    uint8  voice_progress;
     uint16 voice_text_len;
+    uint16 voice_text_off;  /* parte ya insertada; el resto se carga despues de enviar */
+    char   voice_rest_key[SMSV2_KEY_MAX]; /* conversacion a la que pertenece el resto */
     wchar  voice_text[SMSV2_VOICE_TEXT_MAX];
+    wchar  voice_in[SMSV2_VOICE_TEXT_MAX];   /* texto recien llegado del backend */
     wchar  scratch_w[SMSV2_MAX_MSG_CHARS];
     wchar  scratch_w2[SMSV2_MAX_MSG_CHARS];
     /* Buffers de dibujo en heap (antes en pila: cadena thread_win_proc llegaba a ~1.4 KB) */
-    uint16 wrap_ls[24];
-    uint16 wrap_ll[24];
-    uint16 meas_ls[24];
-    uint16 meas_ll[24];
+    uint16 wrap_ls[SMSV2_WRAP_LINES];
+    uint16 wrap_ll[SMSV2_WRAP_LINES];
+    uint16 meas_ls[SMSV2_WRAP_LINES];
+    uint16 meas_ll[SMSV2_WRAP_LINES];
     wchar  draw_w[48];
 } SmsV2Runtime;
 
@@ -380,11 +410,15 @@ void   sms_v2_save_draft(const char *key, const char *raw_num, const wchar *text
 void   sms_v2_clear_draft(const char *key);
 void   sms_v2_sync_drafts_to_sfs(void);
 void   sms_v2_load_drafts_from_sfs(void);
+uint8  sms_v2_is_orphan_key(const char *key);
+void   sms_v2_new_orphan_key(char *key_out);  /* primer lugar libre (o el mas viejo) */
+void   sms_v2_compose_draft_key(const SmsV2Runtime *rt, char *key_out);
 
 /* --- Store, Normalization, Codec & Actions (sms_v2_store.c) --- */
 void   sms_v2_normalize_number(const char *raw, char *key_out, uint32 cap);
 uint8  sms_v2_is_alnum_sender(const char *raw);
 void   sms_v2_bcd_to_ascii(const uint8 *bcd_num, uint8 len_or_flag, char *out, uint32 cap);
+void   sms_v2_node_addr(const MMISMS_STATE_T *cur, char *raw, uint32 cap);
 void   sms_v2_lookup_contact_name(const char *raw_num, wchar *name_out, uint8 *len_out, uint8 max_wchars);
 void   sms_v2_format_contact_snippet(const char *raw_num, wchar *out, uint16 cap);
 void   sms_v2_count_segments(const wchar *text, uint16 len, uint8 *is_ucs2_out, uint16 *used_out, uint16 *limit_out, uint16 *parts_out, uint16 *rem_out);
@@ -406,6 +440,13 @@ void   sms_v2_get_sim_usage(uint8 sim, uint16 *used_out, uint16 *max_out);
 
 uint8  sms_v2_is_dual_sim_active(void);
 uint8  sms_v2_resolve_send_sim(const char *key, uint8 *need_ask_out);
+#define SMSV2_VOICE_KEY_COMPOSE "_REDACTAR_"  /* resto dictado en Redactar, antes de saber el destino */
+uint8  sms_v2_voice_rest_pending(const SmsV2Runtime *rt, const char *key);
+uint16 sms_v2_voice_rest_len(const SmsV2Runtime *rt, const char *key);
+void   sms_v2_voice_rest_move(SmsV2Runtime *rt, const char *from, const char *to); /* to = PNULL: descartar */
+uint16 sms_v2_voice_take(SmsV2Runtime *rt, wchar *dst, uint16 dst_len, const char *key);
+uint16 sms_v2_append_text(wchar *dst, uint16 dst_len, uint16 cap, const wchar *src, uint16 src_len, uint8 add_space);
+uint8  sms_v2_needs_space(const wchar *dst, uint16 dst_len, const wchar *src, uint16 src_len);
 uint8  sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, uint16 len, uint8 is_resend);
 void   sms_v2_on_send_cnf(uint32 success, uint32 sim);
 void   sms_v2_on_status_report(const void *param);
@@ -422,6 +463,7 @@ void   sms_v2_draw_round_rect(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, i
 void   sms_v2_draw_pill(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, int16 x1, int16 y1, Color565 bg565, Color565 border565, const char *txt, uint16 font, Color888 col888);
 void   sms_v2_flush_rect(int16 x0, int16 y0, int16 x1, int16 y1);
 void   sms_v2_flush_lcd(void);
+uint8  sms_v2_is_covered(uint32 win_id);  /* 1 = hay otra pantalla nuestra encima: no dibujar */
 void   sms_v2_draw_text(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, int16 x1, int16 y1, const wchar *wstr, uint16 len, uint16 font, Color888 color888, uint32 align);
 void   sms_v2_draw_ascii(const GUI_LCD_DEV_INFO *dev, int16 x0, int16 y0, int16 x1, int16 y1, const char *s, uint16 font, Color888 color888, uint32 align);
 void   sms_v2_draw_header(const GUI_LCD_DEV_INFO *dev, const wchar *title, uint16 len, int16 scroll_px, const char *right_badge, uint8 right_badge_accent);
@@ -439,13 +481,22 @@ void   sms_v2_format_day_label(uint32 ts, char *out, uint32 cap);
 void   sms_v2_draw_date_chip(const GUI_LCD_DEV_INFO *dev, int16 y, int16 clip_y0, int16 clip_y1, uint32 ts);
 void   sms_v2_sync_im_mode_from_ctrl(MmiCtrlHandle ctrl_handle, SmsV2Runtime *rt);
 MmiCtrlHandle sms_v2_create_textedit_ctrl(MmiWinId win_id, uint32 ctrl_id, int16 x0, int16 y0, int16 x1, int16 y1, uint16 max_len, uint16 font, const wchar *init_text, uint16 init_len);
+void   sms_v2_hash_down(SmsV2Runtime *rt, MmiCtrlHandle ctrl_handle);
+void   sms_v2_hash_long_undo(SmsV2Runtime *rt, MmiCtrlHandle ctrl_handle);
+uint8  sms_v2_edit_backspace(MmiCtrlHandle ctrl_handle, wchar *tmp, uint16 cap);
 void   sms_v2_set_edit_active(MmiCtrlHandle ctrl_handle, uint8 active);
 void   sms_v2_repaint_edit(MmiCtrlHandle ctrl_handle);
 
 /* --- Screens (ui_list / ui_thread / ui_compose) --- */
 void sms_v2_open_list(void);
 void sms_v2_open_thread(const char *key, const char *raw_num);
+void sms_v2_close_transient(void);            /* opciones, dialogo, ajustes y dictado */
+void sms_v2_close_compose_keep_text(void);
+void sms_v2_close_thread_keep_text(void);
+uint8  sms_v2_thread_add_text(const char *key, const wchar *txt, uint16 len);
+void   sms_v2_toast_send_failed(const char *num);
 void sms_v2_open_compose(const char *preset_num, const wchar *preset_body, uint16 preset_len);
+void sms_v2_open_orphan_draft(const char *orphan_key);
 void sms_v2_open_options(SmsV2OptSrc src);
 void sms_v2_open_settings(uint8 sub_sim);
 void sms_v2_open_dialog(SmsV2DlgKind kind, const wchar *title, const wchar *text, uint16 p16, uint32 p32);

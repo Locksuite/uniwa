@@ -24,6 +24,7 @@ static void list_sync_scroll(SmsV2Runtime *rt) {
 }
 
 static void draw_list_screen(uint32 win_id) {
+    if (sms_v2_is_covered(win_id)) return;
     (void)win_id;
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
@@ -171,10 +172,10 @@ static void draw_list_screen(uint32 win_id) {
                 sdk_SCI_MEMCPY(line1, t->name, (uint32)cp * sizeof(wchar));
                 l1_len = cp;
             } else {
-                l1_len = sms_v2_ascii_to_wstr(t->raw_num, line1, 30u);
+                l1_len = sms_v2_ascii_to_wstr(t->raw_num[0] ? t->raw_num : "Desconocido", line1, 30u);
             }
             wchar *fit1 = rt->draw_w; /* heap */
-            uint16 f1_len = sms_v2_fit_line(line1, l1_len, f.body, (int16)(unread && t->unread_cnt > 1u ? 92 : 122), fit1, 40u);
+            uint16 f1_len = sms_v2_fit_line(line1, l1_len, f.body, (int16)(!unread ? 126 : (t->unread_cnt > 9u) ? 98 : (t->unread_cnt > 1u) ? 105 : 112), fit1, 40u);
             Color888 name_col = (unread || focused) ? S30_WHITE_888 : S30_OFFWHITE_888;
             sms_v2_draw_text(&dev, text_x, (int16)(cur_y + 4), 166, (int16)(cur_y + 21), fit1, f1_len, f.body, name_col, ALIGN_LEFT);
             if (unread) {
@@ -314,17 +315,20 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 
         case MSG_GET_FOCUS:
             rt->last_active_win = win_id;
-            sms_v2_rebuild_threads();
+            if (!rt->multi_del_mode) sms_v2_rebuild_threads();
             draw_list_screen(win_id);
             return 1u;
 
         case MSG_FULL_PAINT:
         case MSG_SMSV2_REFRESH:
         case MSG_SMSV2_CHAT_REFRESH:
-            if (msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) {
+            /* Eligiendo conversaciones para borrar: no reordenar bajo el dedo ni perder las marcas
+             * porque entro un SMS. Se rearma al salir de ese modo. */
+            if ((msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) && !rt->multi_del_mode) {
                 sms_v2_rebuild_threads();
             }
-            draw_list_screen(win_id);
+            /* Con un aviso de Stock encima no dibujar: al volver el foco se repinta */
+            if (msg_id == MSG_FULL_PAINT || msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) draw_list_screen(win_id);
             return 1u;
 
         case MSG_CLOSE_WINDOW:
@@ -364,8 +368,7 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             } else if (rt->list_sel < (int16)rt->list_count) {
                 SmsV2ThreadSummary *t = &SMSV2_LT(rt, rt->list_sel);
                 if (t->is_orphan_draft) {
-                    SmsV2Draft *dr = sms_v2_find_draft("_ORPHAN_");
-                    sms_v2_open_compose("", dr ? dr->text : PNULL, dr ? dr->text_len : 0u);
+                    sms_v2_open_orphan_draft(t->key);
                 } else {
                     sms_v2_open_thread(t->key, t->raw_num);
                 }
@@ -403,6 +406,7 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 rt->multi_del_mode = 0u;
                 rt->list_sel = -1;
                 rt->list_scroll = 0;
+                sms_v2_rebuild_threads();
                 draw_list_screen(win_id);
                 return 1u;
             }
@@ -415,12 +419,16 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 for (uint16 i = 0u; i < rt->list_count; i++) if (SMSV2_LT(rt, i).selected) sc++;
                 if (sc > 0u) {
                     static const wchar t[] = { 'E','l','i','m','i','n','a','r',' ','h','i','l','o','s',0 };
-                    static const wchar b[] = { 0x00BF,'B','o','r','r','a','r',' ','c','o','n','v','e','r','s','a','c','i','o','n','e','s','?',0 };
-                    sms_v2_open_dialog(DLG_CONFIRM_DEL_MULTI, t, b, sc, 0u);
+                    char q[64];
+                    if (sc == 1u) sdk_sprintf(q, "\xC2\xBF" "Borrar 1 conversaci\xC3\xB3" "n?");
+                    else sdk_sprintf(q, "\xC2\xBF" "Borrar %u conversaciones?", (unsigned)sc);
+                    (void)sms_v2_ascii_to_wstr(q, rt->scratch_w2, 64u);
+                    sms_v2_open_dialog(DLG_CONFIRM_DEL_MULTI, t, rt->scratch_w2, sc, 0u);
                 } else {
                     rt->multi_del_mode = 0u;
                     rt->list_sel = -1;
                     rt->list_scroll = 0;
+                    sms_v2_rebuild_threads();
                     draw_list_screen(win_id);
                 }
             } else if (rt->search_mode) {
@@ -523,7 +531,17 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 }
 
 void sms_v2_open_list(void) {
+    if (!msdk_mmk_is_focus_win(WIN_ID_SMSV2_LIST)) {
+        /* La lista va al frente (p. ej. "Leer" con SMS de varios remitentes mientras se escribe):
+         * guardar lo escrito y no dejar preguntas ni menus viejos debajo. Antes se refrescaba
+         * tapada y no se veia nada. */
+        sms_v2_close_transient();
+        sms_v2_close_compose_keep_text();
+        sms_v2_close_thread_keep_text();
+    }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST)) {
+        SmsV2Runtime *rt = sms_v2_rt();
+        if (rt) rt->multi_del_mode = 0u;
         msdk_mmk_send_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL);
         return;
     }

@@ -19,20 +19,73 @@ typedef struct {
     const char *utf8;    /* cuerpo UTF-8 */
 } HostSmsSpec;
 int    host_db_add(const HostSmsSpec *s);           /* devuelve id interno o -1 si no hay lugar */
+int    host_db_add_sim(const HostSmsSpec *s, uint16 sim_index); /* guardado en la SIM s->sim, indice propio */
+int    host_db_exists(int id);
+void   host_stock_delete(int id);                    /* lo borra Stock por su cuenta, sin pasar por la UI */
+int    host_db_unread(int id);
+uint32 host_db_time_of(int id);
+MMISMS_STATE_T *host_db_node(int id);
+const char *host_db_num(int id);
+int    host_db_total(void);                          /* ids asignados hasta ahora */
 int    host_db_count_records(void);                 /* registros NV ME usados (multiparte = varios) */
 int    host_db_count_msgs(void);
 void   host_db_set_box_order_newest_first(int yes);
 void   host_pb_add(const char *name_utf8, const char *num);
 void   host_incoming(const char *num, const char *utf8, uint8 sim); /* SMS entrante en vivo */
 
+/* Como responde la red al proximo envio */
+enum { HOST_SEND_OK = 0, HOST_SEND_FAIL, HOST_SEND_OK_NOSAVE, HOST_SEND_FAIL_NOSAVE, HOST_SEND_REFUSED };
+void   host_set_send_mode(int mode);
+void   host_set_send_latency(int hold_cnf, int record_at_cnf); /* 1,1 = confirmar a mano con host_send_cnf() */
+void   host_send_cnf(void);
+int    host_sent_count(void);
+const char *host_sent_num(int i);
+const char *host_sent_body(int i);
+int    host_deleted_count(void);                     /* registro de borrados, en orden */
+int    host_deleted_id(int i);
+
+/* Camino que corre en el telefono: control de edicion nativo y foco sincronico */
+void   host_set_native_edit(int yes);
+void   host_set_sync_focus(int yes);
+int    host_native_edit_active(void);
+void   host_edit_type(const char *utf8);             /* escribe en el control activo (nativo) */
+const char *host_edit_text(void);
+int    host_native_edit_on(uint32 win);              /* esa ventana tiene control nativo */
+void   host_edit_text_of(uint32 win, char *out, uint32 cap);
+
+/* Dictado simulado: lo que "escucha" y como se comporta la red */
+void   host_voice_script(const char *utf8, uint16 delay_ds, uint8 err, uint8 fail_times);
+void   host_voice_set_available(uint8 yes);
+int    host_voice_starts(void);
+int    host_voice_retries(void);
+int    host_voice_has_audio(void);
+uint8  host_voice_available(void);
+uint8  host_voice_start(void);
+void   host_voice_tick(void);
+uint8  host_voice_level(void);
+uint8  host_voice_stop(void);
+uint8  host_voice_poll(wchar *out, uint16 cap, uint16 *len_out);
+uint8  host_voice_progress(void);
+uint8  host_voice_last_error(void);
+uint8  host_voice_retry(void);
+void   host_voice_cancel(void);
+
 /* Ventanas, teclas y tiempo */
+void   host_press(uint32 key);                       /* pulsacion corta real: KEYDOWN, KEYUP, KEYPRESSUP */
+void   host_press_long(uint32 key, int repeats);     /* KEYDOWN, KEYLONG, KEYREPEAT xN, KEYUP */
 void   host_key(uint32 msg_id);
+int    host_win_open(uint32 id);
+void   host_close_all(void);
+int    host_prompts(void);                           /* avisos nativos de SMS nuevo mostrados */
 void   host_pump(void);
 void   host_tick(uint32 ms);
 uint32 host_top_win(void);
 int    host_win_depth(void);
 
 /* Pantalla */
+uint32 host_fb_crc(void);
+void   host_fb_mark(void);                         /* foto de la pantalla para comparar */
+int    host_fb_diff(int box[4]);                    /* pixeles distintos de la foto (sin la barra de estado) y su recuadro */
 void   host_save_png(const char *path);
 void   host_refresh_statusbar(void);
 uint32 host_statusbar_violations(void);

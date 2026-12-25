@@ -1,0 +1,10 @@
+# Nada de esto se publica: claves, consumo y modelos
+telefonos.json
+gasto.json
+config.toml
+.env
+*.tmp
+modelos/
+vd_clave.h
+grabaciones/
+__pycache__/

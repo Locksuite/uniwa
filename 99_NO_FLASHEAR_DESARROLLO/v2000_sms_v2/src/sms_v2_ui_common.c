@@ -43,6 +43,20 @@ void sms_v2_flush_lcd(void) {
     nokia_flush_lcd();
 }
 
+/* Todas las pantallas dibujan directo en el LCD. Un SMS que entra o un envio que termina le avisa al
+ * hilo o a la lista aunque esten tapados: si dibujan, borran el menu o la pregunta de arriba, que
+ * sigue recibiendo las teclas sin verse. Orden fijo de apilado, de abajo hacia arriba. */
+uint8 sms_v2_is_covered(uint32 win_id) {
+    static const uint32 order[] = { WIN_SMSV2_LIST, WIN_SMSV2_THREAD, WIN_SMSV2_COMPOSE, WIN_SMSV2_SETTINGS,
+                                    WIN_SMSV2_OPTIONS, WIN_SMSV2_VOICE, WIN_SMSV2_DIALOG };
+    uint8 above = 0u;
+    for (uint32 i = 0u; i < sizeof(order) / sizeof(order[0]); i++) {
+        if (above && msdk_mmk_is_open_win(MMI_WIN_ID(order[i]))) return 1u;
+        if (order[i] == win_id) above = 1u;
+    }
+    return 0u;
+}
+
 uint16 sms_v2_ascii_to_wstr(const char *s, wchar *out, uint16 cap) {
     return nokia_ascii_to_wstr(s, out, cap);
 }
@@ -149,22 +163,67 @@ const char *sms_v2_input_mode_label(uint8 m) {
     }
 }
 
+/* Metodo y tipo de escritura actuales del control nativo (0 = no se pudo leer) */
+static uint32 edit_im_state(MmiCtrlHandle ctrl_handle) {
+    if (!mmi_ctrl_is_valid(ctrl_handle)) return 0u;
+    uint32 obj = (uint32)msdk_mmk_get_ctrl_ptr(ctrl_handle).raw;
+    if (obj < 0x80000000u || obj >= 0x84000000u || (obj & 3u) != 0u) return 0u;
+    uint32 im = *(const volatile uint32 *)(obj + 0x88u);
+    if (im < 0x80000000u || im >= 0x84000000u) return 0u;
+    return 0x10000u | ((sdk_IM_GetMethod(im) & 0xFFu) << 8) | (sdk_IM_GetType(im) & 0xFFu);
+}
+
 void sms_v2_sync_im_mode_from_ctrl(MmiCtrlHandle ctrl_handle, SmsV2Runtime *rt) {
-    if (!rt || !mmi_ctrl_is_valid(ctrl_handle)) return;
-    const uint8 *obj = (const uint8 *)msdk_mmk_get_ctrl_ptr(ctrl_handle).raw;
-    uint32 obj_addr = (uint32)obj;
-    if (obj_addr >= 0x80000000u && obj_addr < 0x84000000u) {
-        uint32 im = *(const volatile uint32 *)(obj + 0x88u);
-        if (im >= 0x80000000u && im < 0x84000000u) {
-            uint32 method = sdk_IM_GetMethod(im);
-            uint32 itype  = sdk_IM_GetType(im);
-            if ((itype & 0x0Fu) == 2u) { rt->cur_input_mode = IN_MODE_123; return; }
-            if ((method & 0xFFu) != 0u) {
-                if ((itype & 0xF0u) == 0x20u) { rt->cur_input_mode = IN_MODE_ABC; return; }
-                if ((itype & 0xF0u) == 0x10u) { rt->cur_input_mode = IN_MODE_Abc; return; }
-            }
+    uint32 st = rt ? edit_im_state(ctrl_handle) : 0u;
+    if (st == 0u) return;
+    uint32 itype = st & 0xFFu;
+    if ((itype & 0x0Fu) == 2u) rt->cur_input_mode = IN_MODE_123;
+    else if ((st & 0xFF00u) != 0u) {
+        rt->cur_input_mode = ((itype & 0xF0u) == 0x20u) ? IN_MODE_ABC :
+                             ((itype & 0xF0u) == 0x10u) ? IN_MODE_Abc : IN_MODE_abc;
+    }
+}
+
+/* Tecla '#'. En Stock la ventana recibe la tecla ANTES que el control (MMK_DispatchMsg 0x88b2919e):
+ * si la ventana la consume, el control nunca cambia de modo. Por eso se la pasamos nosotros. */
+void sms_v2_hash_down(SmsV2Runtime *rt, MmiCtrlHandle ctrl_handle) {
+    rt->hash_down = 1u;
+    rt->mode_before_hash = rt->cur_input_mode;
+    rt->im_before_hash = edit_im_state(ctrl_handle);
+    if (mmi_ctrl_is_valid(ctrl_handle)) {
+        (void)msdk_mmk_send_ctrl_msg(ctrl_handle, MSG_KEYDOWN_HASH, PNULL);
+        sms_v2_sync_im_mode_from_ctrl(ctrl_handle, rt);
+    } else {
+        rt->cur_input_mode = (uint8)((rt->cur_input_mode + 1u) % 5u);
+    }
+    sms_v2_persist()->input_mode = rt->cur_input_mode;
+}
+
+/* Mantener '#' es dictar: volver al modo que habia antes de esta misma pulsacion */
+void sms_v2_hash_long_undo(SmsV2Runtime *rt, MmiCtrlHandle ctrl_handle) {
+    if (!rt->hash_down) return;
+    rt->hash_down = 0u;
+    if (mmi_ctrl_is_valid(ctrl_handle)) {
+        for (uint32 i = 0u; i < 8u && rt->im_before_hash != 0u && edit_im_state(ctrl_handle) != rt->im_before_hash; i++) {
+            (void)msdk_mmk_send_ctrl_msg(ctrl_handle, MSG_KEYDOWN_HASH, PNULL);
         }
     }
+    rt->cur_input_mode = rt->mode_before_hash;
+    sms_v2_persist()->input_mode = rt->cur_input_mode;
+}
+
+/* Tecla derecha con texto = borrar una letra. La ventana recibe la tecla primero, asi que hay que
+ * pasarsela al control; si el control no borro nada, se quita la ultima letra. 0 = no habia texto. */
+uint8 sms_v2_edit_backspace(MmiCtrlHandle ctrl_handle, wchar *tmp, uint16 cap) {
+    uint16 before = nokia_edit_get_text(ctrl_handle, tmp, cap);
+    if (before == 0u) return 0u;
+    (void)msdk_mmk_send_ctrl_msg(ctrl_handle, MSG_KEYDOWN_CANCEL, PNULL);
+    uint16 after = nokia_edit_get_text(ctrl_handle, tmp, cap);
+    if (after >= before) {
+        if (before > 1u) msdk_edit_set_string(ctrl_handle, tmp, (uint16)(before - 1u));
+        else (void)msdk_edit_clear_all_str(ctrl_handle);
+    }
+    return 1u;
 }
 
 MmiCtrlHandle sms_v2_create_textedit_ctrl(MmiWinId win_id, uint32 ctrl_id, int16 x0, int16 y0, int16 x1, int16 y1,
@@ -213,9 +272,22 @@ char sms_v2_avatar_initial(const SmsV2ThreadSummary *t) {
         return '*'; /* hebreo u otros: simbolo neutro (la fuente ASCII no tiene el glifo) */
     }
     char c = t->raw_num[0];
+    if (!c) return '?';
     if ((c >= 'a' && c <= 'z')) return (char)(c - ('a' - 'A'));
     if ((c >= 'A' && c <= 'Z')) return c;
     return '#';
+}
+
+static uint16 text_width(const wchar *w, uint16 n, uint16 font) {
+    if (n == 0u) return 0u;
+    GUISTR_STYLE_T st;
+    sdk_SCI_MEMCLR(&st, sizeof(st));
+    st.font = (uint32)font;
+    MMI_STRING_T m;
+    m.wstr_ptr = w;
+    m.wstr_len = n;
+    m._pad     = 0u;
+    return sdk_GUISTR_Width(&st, &m, GUISTR_STATE_V05);
 }
 
 /* Copia la parte de 'src' que entra en max_w px; si no entra todo, termina en "..." */
@@ -223,13 +295,25 @@ uint16 sms_v2_fit_line(const wchar *src, uint16 len, uint16 font, int16 max_w, w
     if (!out || cap < 4u) return 0u;
     out[0] = 0u;
     if (!src || len == 0u || max_w <= 0) return 0u;
-    uint16 ls[2], ll[2];
-    uint16 n = sms_v2_wstr_wrap(src, len, font, max_w, ls, ll, 2u);
-    uint16 take = (n > 0u) ? ll[0] : len;
-    uint8 cut = (n > 1u || take < len) ? 1u : 0u;
-    if (cut) take = (take > 3u) ? (uint16)(take - 2u) : take;
-    while (take > 0u && cut && src[take - 1u] == ' ') take--;
-    if (take + 4u > cap) take = (uint16)(cap - 4u);
+    static const wchar dots[] = { '.', '.', '.' };
+    uint16 lim = (len + 4u > cap) ? (uint16)(cap - 4u) : len;
+    uint16 take = lim;
+    uint16 full = text_width(src, len, font);
+    if (full == 0u) full = (uint16)(len * (font / 2u + 1u)); /* sin medida: aproximar */
+    uint8 cut = ((int32)full > max_w || lim < len) ? 1u : 0u;
+    if (cut) {
+        int32 room = (int32)max_w - text_width(dots, 3u, font);
+        uint16 lo = 0u, hi = lim;
+        while (lo < hi) { /* la mayor cantidad de letras que entra junto con "..." */
+            uint16 mid = (uint16)((lo + hi + 1u) / 2u);
+            uint16 w = text_width(src, mid, font);
+            if (w == 0u) w = (uint16)(mid * (font / 2u + 1u));
+            if ((int32)w <= room) lo = mid;
+            else hi = (uint16)(mid - 1u);
+        }
+        take = lo;
+        while (take > 0u && src[take - 1u] == ' ') take--;
+    }
     for (uint16 i = 0u; i < take; i++) out[i] = src[i];
     uint16 o = take;
     if (cut) { out[o++] = '.'; out[o++] = '.'; out[o++] = '.'; }

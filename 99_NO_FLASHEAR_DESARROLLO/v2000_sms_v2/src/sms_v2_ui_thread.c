@@ -7,6 +7,7 @@
  * - Horizontal separator + L/R speech tails + non-overlapping meta footer
  * - Marquee header + live 160/1 counter + [T9/Abc/abc/ABC/123] via '#'
  * - Smart RSK (1-char delete / Clear / Back) + OK Send + Green Call
+ * - Tecla central con la caja vacia = dictar (si hay dictado); mantener '#' = dictar mas
  * ========================================================================= */
 
 #define CHAT_VIEW_Y0   UI_BODY_Y0        /* 44 (below 18px StatusBar + 26px Header) */
@@ -16,7 +17,7 @@
 #define COMP_EDIT_Y0   250               /* 41px inline reply card (250..290) */
 #define COMP_EDIT_Y1   290
 #define CHAT_WRAP_W    192               /* 240 - bubble indent - padding */
-#define CHAT_MAX_LINES 24u
+#define CHAT_MAX_LINES SMSV2_WRAP_LINES
 
 #define DAY_CHIP_H     20                /* separador de fecha "Hoy / Ayer / Lun 21/12" */
 #define OLDER_CHIP_H   26                /* aviso "N mensajes anteriores" arriba de la ventana */
@@ -104,6 +105,55 @@ static void thread_request_next_body(SmsV2Runtime *rt, uint32 win_id) {
     }
 }
 
+static uint8 str_eq(const char *a, const char *b) {
+    while (*a && *b) { if (*a++ != *b++) return 0u; }
+    return (*a == *b) ? 1u : 0u;
+}
+
+/* Deja en la caja de respuesta (control nativo o copia propia) el texto de pending_reply */
+static void push_reply_to_edit(SmsV2Runtime *rt) {
+    rt->pending_reply[rt->pending_reply_len] = 0u;
+    if (!mmi_ctrl_is_valid(rt->edit_ctrl_handle)) return;
+    if (rt->pending_reply_len > 0u) {
+        msdk_edit_set_string(rt->edit_ctrl_handle, rt->pending_reply, rt->pending_reply_len);
+    } else {
+        msdk_edit_clear_all_str(rt->edit_ctrl_handle);
+    }
+}
+
+/* Suma a la caja lo que quede en espera del dictado de esta conversacion. 1 = cambio algo */
+static uint8 load_voice_rest(SmsV2Runtime *rt) {
+    if (!sms_v2_voice_rest_pending(rt, rt->cur_key)) return 0u;
+    uint16 cur = get_thread_edit_text(rt, rt->pending_reply, SMSV2_MAX_MSG_CHARS);
+    uint16 now = sms_v2_voice_take(rt, rt->pending_reply, cur, rt->cur_key);
+    if (now == cur) return 0u;
+    rt->pending_reply_len = now;
+    push_reply_to_edit(rt);
+    return 1u;
+}
+
+/* Si esa conversacion esta abierta (tapada por Redactar), suma el texto a su caja: un borrador
+ * guardado aparte lo borraria el propio hilo al cerrarse con la caja vacia. 1 = entro entero. */
+uint8 sms_v2_thread_add_text(const char *key, const wchar *txt, uint16 len) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !str_eq(rt->cur_key, key) || !msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) return 0u;
+    uint16 cur = get_thread_edit_text(rt, rt->pending_reply, SMSV2_MAX_MSG_CHARS);
+    uint8 sp = sms_v2_needs_space(rt->pending_reply, cur, txt, len);
+    if ((uint32)cur + sp + len >= SMSV2_MAX_MSG_CHARS) return 0u;
+    (void)sms_v2_append_text(rt->pending_reply, cur, SMSV2_MAX_MSG_CHARS, txt, len, 1u);
+    rt->pending_reply_len = (uint16)(cur + sp + len);
+    push_reply_to_edit(rt);
+    return 1u;
+}
+
+/* Guarda como borrador lo que este escrito para la conversacion actual */
+static void save_thread_text(SmsV2Runtime *rt, uint8 force) {
+    uint16 len = get_thread_edit_text(rt, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
+    if (force || sms_v2_persist()->auto_draft) {
+        sms_v2_save_draft(rt->cur_key, rt->cur_raw_num, rt->scratch_w2, len);
+    }
+}
+
 static void draw_thread_header(uint32 win_id, const SmsV2Runtime *rt, const SmsV2FontSizes *f) {
     (void)win_id;
     (void)f;
@@ -113,7 +163,8 @@ static void draw_thread_header(uint32 win_id, const SmsV2Runtime *rt, const SmsV
     wchar num_w[SMSV2_NUM_MAX];
     uint16 hdr_len = rt->cur_name_len;
     if (!hdr_title || hdr_len == 0u) {
-        hdr_len = sms_v2_ascii_to_wstr(rt->cur_raw_num[0] ? rt->cur_raw_num : rt->cur_key, num_w, SMSV2_NUM_MAX);
+        hdr_len = sms_v2_ascii_to_wstr(rt->cur_raw_num[0] ? rt->cur_raw_num :
+                                       (rt->cur_key[0] == '_') ? "Desconocido" : rt->cur_key, num_w, SMSV2_NUM_MAX);
         hdr_title = num_w;
     }
 
@@ -135,7 +186,7 @@ static void draw_thread_header(uint32 win_id, const SmsV2Runtime *rt, const SmsV
 }
 
 static void draw_thread_screen_ex(uint32 win_id, uint8 fill_edit_bg) {
-    (void)win_id;
+    if (sms_v2_is_covered(win_id)) return;
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
 
@@ -289,8 +340,11 @@ static void draw_thread_screen_ex(uint32 win_id, uint8 fill_edit_bg) {
         sms_v2_draw_rect(&dev, 0, COMP_BAR_Y0, LCD_W - 1, (int16)(COMP_EDIT_Y0 - 1), S30_HEADER_565);
         sms_v2_draw_rect(&dev, 0, COMP_EDIT_Y0, 9, COMP_EDIT_Y1, S30_HEADER_565);
         sms_v2_draw_rect(&dev, 230, COMP_EDIT_Y0, LCD_W - 1, COMP_EDIT_Y1, S30_HEADER_565);
-        sms_v2_draw_rect(&dev, 6, COMP_EDIT_Y0, 233, (int16)(COMP_EDIT_Y0 + 2), S30_CARD_565);
-        sms_v2_draw_rect(&dev, 6, (int16)(COMP_EDIT_Y1 - 2), 233, COMP_EDIT_Y1, S30_CARD_565);
+        sms_v2_draw_rect(&dev, 7, COMP_EDIT_Y0, 232, (int16)(COMP_EDIT_Y0 + 2), S30_CARD_565);
+        sms_v2_draw_rect(&dev, 7, (int16)(COMP_EDIT_Y1 - 2), 232, COMP_EDIT_Y1, S30_CARD_565);
+        /* Margen entre el borde y el control: del color de la caja (antes quedaba una franja oscura) */
+        sms_v2_draw_rect(&dev, 7, (int16)(COMP_EDIT_Y0 + 3), 9, (int16)(COMP_EDIT_Y1 - 3), S30_CARD_565);
+        sms_v2_draw_rect(&dev, 230, (int16)(COMP_EDIT_Y0 + 3), 232, (int16)(COMP_EDIT_Y1 - 3), S30_CARD_565);
     } else {
         sms_v2_draw_rect(&dev, 0, COMP_BAR_Y0, LCD_W - 1, COMP_EDIT_Y1, S30_HEADER_565);
     }
@@ -304,18 +358,24 @@ static void draw_thread_screen_ex(uint32 win_id, uint8 fill_edit_bg) {
                      edit_focused ? S30_ACCENT_565 : S30_SEP_565,
                      mbuf, f.meta, edit_focused ? S30_ACCENT_888 : S30_SEC_888);
 
-    /* Pista de dictado: microfono chico = mantener OK */
-    if (edit_focused) {
-        Color565 mc = S30_SEC_565;
+    /* Microfono chico: hay dictado (caja vacia = tecla central, con texto = mantener '#') */
+    uint8 can_voice = (edit_focused && sms_v2_voice_ready()) ? 1u : 0u;
+    if (can_voice) {
+        Color565 mc = (dlen == 0u) ? S30_ACCENT_565 : S30_SEC_565;
         sms_v2_draw_round_rect(&dev, 70, (int16)(COMP_BAR_Y0 + 3), 76, (int16)(COMP_BAR_Y0 + 11), mc, mc);
         sms_v2_draw_rect(&dev, 68, (int16)(COMP_BAR_Y0 + 10), 78, (int16)(COMP_BAR_Y0 + 11), mc);
         sms_v2_draw_rect(&dev, 72, (int16)(COMP_BAR_Y0 + 12), 74, (int16)(COMP_BAR_Y0 + 15), mc);
     }
 
-    char cbuf[24];
-    sdk_sprintf(cbuf, "%s %u/%u", is_ucs2 ? "UCS2" : "GSM", (unsigned)seg_rem, (unsigned)seg_parts);
-    sms_v2_draw_ascii(&dev, 92, (int16)(COMP_BAR_Y0 + 2), 232, (int16)(COMP_EDIT_Y0 - 1),
-                      cbuf, f.meta, is_ucs2 ? S30_DRAFT_888 : S30_SEC_888, ALIGN_RIGHT);
+    char cbuf[32];
+    uint16 rest = sms_v2_voice_rest_len(rt, rt->cur_key);
+    if (rest > 0u) {
+        sdk_sprintf(cbuf, "Falta enviar +%u", (unsigned)rest); /* dictado que no entro en este SMS */
+    } else {
+        sdk_sprintf(cbuf, "%s %u/%u", is_ucs2 ? "UCS2" : "GSM", (unsigned)seg_rem, (unsigned)seg_parts);
+    }
+    sms_v2_draw_ascii(&dev, 84, (int16)(COMP_BAR_Y0 + 2), 232, (int16)(COMP_EDIT_Y0 - 1),
+                      cbuf, f.meta, (rest > 0u || is_ucs2) ? S30_DRAFT_888 : S30_SEC_888, ALIGN_RIGHT);
 
     /* Input box container */
     if (!keep_edit) {
@@ -334,10 +394,15 @@ static void draw_thread_screen_ex(uint32 win_id, uint8 fill_edit_bg) {
         sms_v2_draw_text(&dev, 11, (int16)(COMP_EDIT_Y0 + 11), 228, (int16)(COMP_EDIT_Y1 - 8),
                          w_ph, 19u, f.sub, S30_SEC_888, ALIGN_LEFT);
     } else if (!mmi_ctrl_is_valid(rt->edit_ctrl_handle)) {
-        /* Render live text in headless Unicorn/fallback when native edit ctrl isn't drawing to LCD */
-        uint16 show_off = (dlen > 22u) ? (uint16)(dlen - 22u) : 0u;
-        sms_v2_draw_text(&dev, 11, (int16)(COMP_EDIT_Y0 + 11), 228, (int16)(COMP_EDIT_Y1 - 8),
-                         &rt->scratch_w[show_off], (uint16)(dlen - show_off), f.body, S30_WHITE_888, ALIGN_LEFT);
+        /* Sin control nativo (emulador, o si no se pudo crear): las ultimas dos lineas de lo escrito */
+        uint16 nl = sms_v2_wstr_wrap(rt->scratch_w, dlen, f.body, 214, rt->wrap_ls, rt->wrap_ll, CHAT_MAX_LINES);
+        int16 lh = (int16)(f.body + 2);
+        uint16 rows = (2 * lh <= COMP_EDIT_Y1 - COMP_EDIT_Y0 - 3) ? 2u : 1u;
+        int16 ty = (int16)((nl > 1u && rows == 2u) ? (COMP_EDIT_Y0 + 3) : (COMP_EDIT_Y0 + 11));
+        for (uint16 i = (nl > rows) ? (uint16)(nl - rows) : 0u; i < nl; i++, ty = (int16)(ty + lh)) {
+            sms_v2_draw_text(&dev, 11, ty, 228, (int16)(ty + lh + 1), &rt->scratch_w[rt->wrap_ls[i]], rt->wrap_ll[i],
+                             f.body, S30_WHITE_888, ALIGN_LEFT);
+        }
     } else if (fill_edit_bg) {
         sms_v2_repaint_edit(rt->edit_ctrl_handle);
     }
@@ -346,16 +411,23 @@ static void draw_thread_screen_ex(uint32 win_id, uint8 fill_edit_bg) {
     static const wchar w_lsk[]  = { 'O','p','c','i','o','n','e','s',0 };
     static const wchar w_send[] = { 'E','n','v','i','a','r',0 };
     static const wchar w_tpl[]  = { 'P','l','a','n','t','i','l','l','a',0 };
+    static const wchar w_dic[]  = { 'D','i','c','t','a','r',0 };
+    static const wchar w_seg[]  = { 'S','e','g','u','i','r',0 };
     static const wchar w_act[]  = { 'A','c','c','i','o','n','e','s',0 };
     static const wchar w_delc[] = { 'B','o','r','r','a','r',0 };
     static const wchar w_back[] = { 'A','t','r',0x00E1,'s',0 };
-    const wchar *csk_w = edit_focused ? ((dlen > 0u) ? w_send : w_tpl) : w_act;
+    const wchar *csk_w = !edit_focused ? w_act : (dlen > 0u) ? w_send : (rest > 0u) ? w_seg : can_voice ? w_dic : w_tpl;
     sms_v2_draw_softkeys(&dev, w_lsk, csk_w, (edit_focused && dlen > 0u) ? w_delc : w_back);
     sms_v2_flush_lcd();
 }
 
 static void draw_thread_screen(uint32 win_id) {
     draw_thread_screen_ex(win_id, 1u);
+}
+
+/* Avisos que llegan solos (SMS, envio terminado): con otra ventana encima no se dibuja */
+static void draw_thread_if_front(uint32 win_id) {
+    if (msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) draw_thread_screen(win_id);
 }
 
 static void scroll_to_focused_msg(SmsV2Runtime *rt, const SmsV2FontSizes *f) {
@@ -385,6 +457,10 @@ static void thread_try_send(uint32 win_id, uint8 chosen_sim) {
     if (!rt) return;
     uint16 len = get_thread_edit_text(rt, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
     if (len == 0u) return;
+    if (!rt->cur_raw_num[0] || sms_v2_is_alnum_sender(rt->cur_raw_num)) {
+        sms_v2_toast_send_failed(rt->cur_raw_num); /* antes de preguntar por la SIM */
+        return;
+    }
 
     uint8 sim = chosen_sim;
     if (sim == 0xFFu) {
@@ -406,15 +482,16 @@ static void thread_try_send(uint32 win_id, uint8 chosen_sim) {
     if (sms_v2_dispatch_send(sim, rt->cur_raw_num, rt->scratch_w2, len, 0u)) {
         sms_v2_clear_draft(rt->cur_key);
         rt->pending_reply_len = 0u;
-        if (mmi_ctrl_is_valid(rt->edit_ctrl_handle)) {
-            msdk_edit_clear_all_str(rt->edit_ctrl_handle);
-        }
+        push_reply_to_edit(rt);
+        (void)load_voice_rest(rt); /* dictado largo: la parte que sigue queda lista para enviar */
         rt->msg_focus = -1;
         sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
         SmsV2FontSizes f;
         sms_v2_get_fonts(&f);
         scroll_to_focused_msg(rt, &f);
         draw_thread_screen(win_id);
+    } else {
+        sms_v2_toast_send_failed(rt->cur_raw_num); /* antes la tecla no hacia nada y no se sabia por que */
     }
 }
 
@@ -432,6 +509,27 @@ static void create_thread_edit_ctrl(uint32 win_id) {
     }
 }
 
+/* Recarga el hilo sin mover lo que el usuario esta leyendo */
+static void reload_keep_position(SmsV2Runtime *rt, uint32 win_id, const SmsV2FontSizes *f) {
+    MMISMS_STATE_T *anchor = (rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count)
+                             ? rt->msgs[rt->msg_focus].node_ptr : PNULL;
+    int32 off = 0;
+    if (anchor) off = rt->thread_scroll_y - thread_msg_top(rt, rt->msg_focus, f);
+    sms_v2_load_thread_anchor(rt->cur_key, rt->cur_raw_num, anchor);
+    rt->msg_focus = -1;
+    for (uint16 i = 0u; anchor && i < rt->msg_count; i++) {
+        if (rt->msgs[i].node_ptr == anchor) { rt->msg_focus = (int16)i; break; }
+    }
+    if (rt->msg_focus < 0 && msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
+    if (rt->msg_focus >= 0) {
+        rt->thread_total_h = thread_total_height(rt, f);
+        rt->thread_scroll_y = thread_msg_top(rt, rt->msg_focus, f) + off;
+    } else {
+        scroll_to_focused_msg(rt, f);
+    }
+    thread_request_next_body(rt, win_id);
+}
+
 static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return 0u;
@@ -442,6 +540,8 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
     switch (msg_id) {
         case MSG_OPEN_WINDOW: {
             rt->last_active_win = win_id;
+            rt->thread_text_handled = 0u;
+            rt->edit_ctrl_handle = MMI_CTRL_HANDLE_NULL;
             sms_v2_mark_thread_read(rt->cur_key);
             sms_v2_load_thread(rt->cur_key, rt->cur_raw_num);
 
@@ -453,6 +553,8 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             } else {
                 rt->pending_reply_len = 0u;
             }
+            rt->pending_reply[rt->pending_reply_len] = 0u;
+            rt->pending_reply_len = sms_v2_voice_take(rt, rt->pending_reply, rt->pending_reply_len, rt->cur_key);
 
             /* Initial focus straight onto inline bottom composer! */
             rt->msg_focus = -1;
@@ -488,7 +590,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                         rt->pending_reply[cur_len - 1u] != '\n' && cur_len + 1u < SMSV2_MAX_MSG_CHARS) {
                         rt->pending_reply[cur_len++] = ' ';
                     }
-                    for (uint16 i = 0u; snip[i] && cur_len + 1u < SMSV2_MAX_MSG_CHARS; i++) {
+                    for (uint16 i = 0u; i < 72u && snip[i] && cur_len + 1u < SMSV2_MAX_MSG_CHARS; i++) {
                         rt->pending_reply[cur_len++] = snip[i];
                     }
                     rt->pending_reply[cur_len] = 0u;
@@ -509,22 +611,11 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_SMSV2_REFRESH:
         case MSG_SMSV2_CHAT_REFRESH:
             if (msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) {
-                /* Si se esta leyendo historial, mantener la ventana anclada al mensaje enfocado */
-                MMISMS_STATE_T *anchor = (rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count)
-                                         ? rt->msgs[rt->msg_focus].node_ptr : PNULL;
                 sms_v2_mark_thread_read(rt->cur_key);
-                sms_v2_load_thread_anchor(rt->cur_key, rt->cur_raw_num, anchor);
-                if (anchor) {
-                    rt->msg_focus = -1;
-                    for (uint16 i = 0u; i < rt->msg_count; i++) {
-                        if (rt->msgs[i].node_ptr == anchor) { rt->msg_focus = (int16)i; break; }
-                    }
-                    if (rt->msg_focus < 0) sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
-                }
-                scroll_to_focused_msg(rt, &f);
-                thread_request_next_body(rt, win_id);
+                reload_keep_position(rt, win_id, &f);
             }
-            draw_thread_screen(win_id);
+            if (msg_id == MSG_FULL_PAINT) draw_thread_screen(win_id);
+            else draw_thread_if_front(win_id);
             return 1u;
 
         case MSG_EDIT_UPDATE:
@@ -535,6 +626,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             return 1u;
 
         case MSG_SMSV2_READ_DONE: {
+            int32 off = (rt->msg_focus >= 0) ? rt->thread_scroll_y - thread_msg_top(rt, rt->msg_focus, &f) : 0;
             rt->async_loading = 0u;
             /* La ventana pudo moverse mientras ReadByOrder trabajaba: buscar por nodo */
             rt->async_body_idx = 0xFFFFu;
@@ -550,7 +642,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                     uint16 n = 0u;
                     sdk_SMS_GetReadContent(blk);
                     sdk_SMS_ExtractReadBody(blk, w, &n);
-                    if (n >= SMSV2_MAX_MSG_CHARS) n = (uint16)(SMSV2_MAX_MSG_CHARS - 1u);
+                    if (n >= SMSV2_BODY_CHARS) n = (uint16)(SMSV2_BODY_CHARS - 1u);
                     if (n > 0u) {
                         SmsV2Msg *m = &rt->msgs[rt->async_body_idx];
                         sdk_SCI_MEMCPY(m->body, w, (uint32)n * sizeof(wchar));
@@ -565,51 +657,47 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 rt->msgs[rt->async_body_idx].body_full = 1u;
             }
             thread_request_next_body(rt, win_id);
-            scroll_to_focused_msg(rt, &f);
-            draw_thread_screen(win_id);
+            if (rt->msg_focus >= 0) {
+                /* Se completo otro mensaje: lo que se esta leyendo no se mueve */
+                rt->thread_total_h = thread_total_height(rt, &f);
+                rt->thread_scroll_y = thread_msg_top(rt, rt->msg_focus, &f) + off;
+            } else {
+                scroll_to_focused_msg(rt, &f);
+            }
+            draw_thread_if_front(win_id);
             return 1u;
         }
 
         case MSG_SMSV2_SEND_DONE:
-            sms_v2_load_thread(rt->cur_key, rt->cur_raw_num);
-            scroll_to_focused_msg(rt, &f);
-            thread_request_next_body(rt, win_id);
-            draw_thread_screen(win_id);
+            reload_keep_position(rt, win_id, &f); /* si esta leyendo historial, no saltar al final */
+            draw_thread_if_front(win_id);
             return 1u;
 
         case MSG_SMSV2_SIM_PICKED:
             thread_try_send(win_id, (uint8)(uint32)param);
             return 1u;
 
-        case MSG_KEYLONG_WEB:
-            /* Mantener la tecla central = dictar por voz */
+        case MSG_KEYLONG_HASH:
+            /* Mantener '#' = dictar a continuacion de lo escrito. El KEYDOWN de esta misma
+             * pulsacion ya cambio el modo de escritura: volver al que estaba. */
+            if (rt->msg_focus >= 0 || !sms_v2_voice_ready()) return 1u;
+            sms_v2_hash_long_undo(rt, rt->edit_ctrl_handle);
             sms_v2_open_voice(0u);
             return 1u;
 
-        case MSG_SMSV2_VOICE_TEXT: {
-            /* Insertar el texto dictado al final de la respuesta */
-            uint16 cur_len = get_thread_edit_text(rt, rt->pending_reply, SMSV2_MAX_MSG_CHARS);
-            if (cur_len > 0u && rt->pending_reply[cur_len - 1u] != ' ' && cur_len + 1u < SMSV2_MAX_MSG_CHARS) {
-                rt->pending_reply[cur_len++] = ' ';
-            }
-            for (uint16 i = 0u; i < rt->voice_text_len && cur_len + 1u < SMSV2_MAX_MSG_CHARS; i++) {
-                rt->pending_reply[cur_len++] = rt->voice_text[i];
-            }
-            rt->pending_reply[cur_len] = 0u;
-            rt->pending_reply_len = cur_len;
+        case MSG_SMSV2_VOICE_TEXT:
+            /* Texto dictado: a la caja lo que entra; el resto espera al proximo SMS */
+            (void)load_voice_rest(rt);
             rt->msg_focus = -1;
-            if (mmi_ctrl_is_valid(rt->edit_ctrl_handle)) {
-                msdk_edit_set_string(rt->edit_ctrl_handle, rt->pending_reply, cur_len);
-                sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
-            }
+            sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
             scroll_to_focused_msg(rt, &f);
             draw_thread_screen(win_id);
             return 1u;
-        }
 
         case MSG_TIMER:
             if (param && *(const uint8 *)param == rt->thread_timer_id) {
-                if (rt->cur_name_len > 14u || sdk_strlen(rt->cur_raw_num) > 14u) {
+                if ((rt->cur_name_len > 14u || sdk_strlen(rt->cur_raw_num) > 14u) && !sms_v2_is_covered(win_id) &&
+                    msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) {
                     const GUI_LCD_DEV_INFO dev = { 0u, 0u };
                     GUI_RECT_T hr = { 0, UI_HDR_Y0, LCD_W - 1, UI_HDR_Y0 + UI_HDR_H - 1 };
                     rt->marquee_off_px = (uint16)((rt->marquee_off_px + 6u) % 96u);
@@ -625,10 +713,9 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 msdk_mmk_stop_timer(rt->thread_timer_id);
                 rt->thread_timer_id = 0u;
             }
-            uint16 len = get_thread_edit_text(rt, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
-            if (sms_v2_persist()->auto_draft) {
-                sms_v2_save_draft(rt->cur_key, rt->cur_raw_num, rt->scratch_w2, len);
-            }
+            if (!rt->thread_text_handled) save_thread_text(rt, 0u);
+            rt->thread_text_handled = 1u;
+            rt->pending_reply_len = 0u;
             rt->edit_ctrl_handle = MMI_CTRL_HANDLE_NULL;
             rt->async_loading = 0u;
             if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST)) {
@@ -708,6 +795,10 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 uint16 dlen = get_thread_edit_text(rt, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
                 if (dlen > 0u) {
                     thread_try_send(win_id, 0xFFu);
+                } else if (load_voice_rest(rt)) {
+                    draw_thread_screen(win_id);
+                } else if (sms_v2_voice_ready()) {
+                    sms_v2_open_voice(0u);
                 } else {
                     rt->opt_return_src = OPT_SRC_THREAD_INPUT;
                     sms_v2_open_options(OPT_SRC_TEMPLATES);
@@ -727,8 +818,13 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_KEYREPEAT_CANCEL:
         case MSG_NOTIFY_CANCEL: {
             uint16 dlen = get_thread_edit_text(rt, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
-            if (rt->msg_focus < 0 && !mmi_ctrl_is_valid(rt->edit_ctrl_handle) && dlen > 0u) {
-                if (rt->pending_reply_len > 0u) rt->pending_reply_len--;
+            if (rt->msg_focus < 0 && dlen > 0u) {
+                /* "Borrar": con el control nativo, antes se cerraba el hilo en vez de borrar la letra */
+                if (mmi_ctrl_is_valid(rt->edit_ctrl_handle)) {
+                    (void)sms_v2_edit_backspace(rt->edit_ctrl_handle, rt->scratch_w2, SMSV2_MAX_MSG_CHARS);
+                } else if (rt->pending_reply_len > 0u) {
+                    rt->pending_reply_len--;
+                }
                 draw_thread_screen_ex(win_id, 0u);
                 return 1u;
             }
@@ -740,9 +836,8 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_KEYLONG_CANCEL:
             if (rt->msg_focus < 0) {
                 rt->pending_reply_len = 0u;
-                if (mmi_ctrl_is_valid(rt->edit_ctrl_handle)) {
-                    msdk_edit_clear_all_str(rt->edit_ctrl_handle);
-                }
+                push_reply_to_edit(rt);
+                sms_v2_voice_rest_move(rt, rt->cur_key, PNULL); /* borrar todo incluye el dictado en espera */
                 draw_thread_screen(win_id);
                 return 1u;
             }
@@ -750,9 +845,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 
         case MSG_KEYDOWN_HASH:
             if (rt->msg_focus < 0) {
-                rt->cur_input_mode = (uint8)((rt->cur_input_mode + 1u) % 5u);
-                sms_v2_sync_im_mode_from_ctrl(rt->edit_ctrl_handle, rt);
-                sms_v2_persist()->input_mode = rt->cur_input_mode;
+                sms_v2_hash_down(rt, rt->edit_ctrl_handle);
                 draw_thread_screen_ex(win_id, 0u);
                 return 1u;
             }
@@ -787,23 +880,51 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
     return 0u;
 }
 
+/* Cierra lo que haya quedado encima y se refiere a la pantalla anterior */
+void sms_v2_close_transient(void) {
+    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_VOICE))    (void)msdk_mmk_close_win(WIN_ID_SMSV2_VOICE);
+    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG))   (void)msdk_mmk_close_win(WIN_ID_SMSV2_DIALOG);
+    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_OPTIONS))  (void)msdk_mmk_close_win(WIN_ID_SMSV2_OPTIONS);
+    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_SETTINGS)) (void)msdk_mmk_close_win(WIN_ID_SMSV2_SETTINGS);
+}
+
+/* Cierre que no pidio el usuario (p. ej. "Leer" en el aviso de SMS nuevo): lo escrito se guarda
+ * SIEMPRE como borrador de SU conversacion, aunque el auto-borrador este apagado. */
+void sms_v2_close_thread_keep_text(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) return;
+    save_thread_text(rt, 1u);
+    rt->thread_text_handled = 1u; /* no depender de cuando llega MSG_CLOSE_WINDOW */
+    (void)msdk_mmk_close_win(WIN_ID_SMSV2_THREAD);
+}
+
 void sms_v2_open_thread(const char *key, const char *raw_num) {
     SmsV2Runtime *rt = sms_v2_rt();
-    if (!rt) return;
+    if (!rt || !key || !key[0]) return;
+    /* Copias propias: key/raw_num pueden apuntar a la lista o al hilo abierto, que cambian abajo */
+    char nkey[SMSV2_KEY_MAX], nraw[SMSV2_NUM_MAX];
+    uint32 i = 0u;
+    while (key[i] && i + 1u < SMSV2_KEY_MAX) { nkey[i] = key[i]; i++; }
+    nkey[i] = '\0';
+    i = 0u;
+    while (raw_num && raw_num[i] && i + 1u < SMSV2_NUM_MAX) { nraw[i] = raw_num[i]; i++; }
+    nraw[i] = '\0';
+
+    sms_v2_close_transient();
+    sms_v2_close_compose_keep_text();
     rt->pb_pick_mode = 0u;
-    /* La carga real ocurre en MSG_OPEN_WINDOW / MSG_SMSV2_REFRESH (antes se indexaba dos veces) */
-    {
-        uint32 i = 0u;
-        while (key && key[i] && i + 1u < SMSV2_KEY_MAX) { rt->cur_key[i] = key[i]; i++; }
-        rt->cur_key[i] = '\0';
-        i = 0u;
-        while (raw_num && raw_num[i] && i + 1u < SMSV2_NUM_MAX) { rt->cur_raw_num[i] = raw_num[i]; i++; }
-        rt->cur_raw_num[i] = '\0';
-    }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
-        msdk_mmk_send_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL);
-        return;
+        if (str_eq(rt->cur_key, nkey) && msdk_mmk_is_focus_win(WIN_ID_SMSV2_THREAD)) {
+            msdk_mmk_send_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL);
+            return;
+        }
+        /* Otra conversacion (o tapada por otra ventana): cerrar y crear de nuevo arriba. Antes se
+         * reutilizaba la ventana y el texto escrito para una persona quedaba en el hilo de otra. */
+        sms_v2_close_thread_keep_text();
     }
+    /* La carga real ocurre en MSG_OPEN_WINDOW */
+    for (i = 0u; i < SMSV2_KEY_MAX; i++) { rt->cur_key[i] = nkey[i]; if (!nkey[i]) break; }
+    for (i = 0u; i < SMSV2_NUM_MAX; i++) { rt->cur_raw_num[i] = nraw[i]; if (!nraw[i]) break; }
     static const uint32 thr_win_tab[] = {
         WIN_TAG_FUNC, (uint32)thread_win_proc,
         WIN_TAG_ID,   WIN_SMSV2_THREAD,

@@ -14,13 +14,23 @@
 #include <stdarg.h>
 #include <sys/mman.h>
 #include "host_sdk.h"
+#ifndef VOICE_POLL_WAIT /* al compilar contra el codigo anterior al 25/12 (comparar_con.sh) */
+enum { VOICE_ERR_NET = 1, VOICE_ERR_MIC = 4 };
+#define VOICE_POLL_WAIT  0u
+#define VOICE_POLL_DONE  1u
+#define VOICE_POLL_ERROR 2u
+#define VOICE_PROGRESS_SERVER 101u
+#define VOICE_PROGRESS_NO_NET 255u
+#endif
 
 /* ---------------- Estado global del host (solo simulador) ---------------- */
 static HostStats g_st;
 static uint32 g_now = 0;
+static uint32 g_ms = 0;
 static uint8 g_sim_ok[2] = { 1, 0 };
+static void edit_destroy_of(uint32 w);
 static uint32 g_sb_violations = 0, g_flushes = 0;
-static char g_last_sent[400];
+static char g_last_sent[1200];
 
 HostStats *host_stats(void) { return &g_st; }
 void host_stats_reset_io(void) { g_st.nv_sms_reads = 0; g_st.efs_reads = 0; g_st.pb_lookups = 0; }
@@ -145,10 +155,11 @@ uint16 host_utf8_to_w(const char *u, wchar *out, uint16 cap) {
 #define PART_CHARS_UCS 67
 typedef struct {
     int used;
+    uint8 storage;   /* MN_SMS_STORAGE_ME / _SIM */
     uint8 box, mo_mt, sim, ucs2, nparts;
     char num[32];
     uint32 time;
-    wchar body[480];
+    wchar body[1000];
     uint16 len;
     uint16 rec[8];
     MMISMS_STATE_T *node[8];
@@ -157,6 +168,7 @@ static DbMsg g_db[DB_MAX];
 static int g_db_n = 0;
 static int g_rec_owner[MMISMS_MAX_ME_NUM_V2];   /* rec_id -> id de mensaje + 1 */
 static uint8 g_rec_part[MMISMS_MAX_ME_NUM_V2];
+static int g_del_ids[DB_MAX], g_del_n = 0;
 static uint8 g_rec_tag[MMISMS_MAX_ME_NUM_V2][8]; /* bytes +0xC8..+0xCF (sello RTC) */
 static uint8 g_nv17[800], g_nv8[200];
 static int g_newest_first = 1;
@@ -254,10 +266,10 @@ static void build_nv_record(const DbMsg *m, int part, uint8 *rec) {
 }
 
 static uint32 node_flag(const DbMsg *m) {
-    uint32 f = MN_SMS_STORAGE_ME;
+    uint32 f = m->storage;
     f = STATE_SET_MO_MT(f, m->mo_mt);
     if (m->ucs2) f |= 1u << 7;
-    f |= ((uint32)m->sim & 7u) << 18;
+    f |= ((uint32)m->sim & 7u) << ((m->storage == MN_SMS_STORAGE_ME) ? 18 : 12);
     return f;
 }
 
@@ -280,7 +292,13 @@ static void db_build_nodes(int id) {
         uint8 ton, dig[12] = { 0 }, nd;
         if (!is_alpha_num(m->num)) {
             bcd_encode(m->num, &ton, dig, &nd);
-            n->addr_raw[0] = (uint8)((nd + 1) / 2 + 1); n->addr_raw[1] = ton; memcpy(&n->addr_raw[2], dig, (nd + 1) / 2);
+            /* Igual que Stock: [0] = bytes BCD (sin contar el tipo), [1] = tipo, [2..] = digitos */
+            n->addr_raw[0] = (uint8)((nd + 1) / 2); n->addr_raw[1] = ton; memcpy(&n->addr_raw[2], dig, (nd + 1) / 2);
+        } else {
+            /* Remitente alfanumerico (verificado en V05): TON 5 sin bit alto y GSM-7 desempaquetado */
+            uint8 k = 0;
+            for (const char *p = m->num; *p && k < 20; p++) n->addr_raw[2 + k++] = ucs_to_gsm((wchar)(uint8)*p);
+            n->addr_raw[0] = k; n->addr_raw[1] = 0x50;
         }
         uint16 pl = m->len < 14 ? m->len : 14;
         memcpy(n->preview, m->body + p * (m->ucs2 ? PART_CHARS_UCS : PART_CHARS_GSM) * (m->nparts > 1), pl * 2);
@@ -301,7 +319,8 @@ int host_db_add(const HostSmsSpec *s) {
     m->box = s->box; m->sim = s->sim; m->time = s->time;
     m->mo_mt = (s->box == 1) ? (s->unread ? MMISMS_MT_NOT_READ : MMISMS_MT_HAVE_READ)
              : (s->box == 2) ? MMISMS_MO_SEND_SUCC : (s->box == 3) ? MMISMS_MO_SEND_FAIL : MMISMS_MO_DRAFT;
-    m->len = host_utf8_to_w(s->utf8, m->body, 480);
+    m->storage = MN_SMS_STORAGE_ME;
+    m->len = host_utf8_to_w(s->utf8, m->body, 1000);
     m->ucs2 = 0;
     for (int i = 0; i < m->len; i++) if (!is_gsm_basic(m->body[i])) m->ucs2 = 1;
     int single = m->ucs2 ? 70 : 160, per = m->ucs2 ? PART_CHARS_UCS : PART_CHARS_GSM;
@@ -311,12 +330,35 @@ int host_db_add(const HostSmsSpec *s) {
         int r = free_rec();
         if (r < 0) { for (int q = 0; q < p; q++) g_rec_owner[m->rec[q]] = 0; return -1; }
         m->rec[p] = (uint16)r; g_rec_owner[r] = g_db_n + 1; g_rec_part[r] = (uint8)p;
+        memset(g_rec_tag[r], 0, 8);   /* Stock escribe el registro entero: el sello viejo no queda */
     }
     g_concat_ref++;
     m->used = 1;
     db_build_nodes(g_db_n);
     return g_db_n++;
 }
+
+int host_db_add_sim(const HostSmsSpec *s, uint16 sim_index) {
+    int id = host_db_add(s);
+    if (id < 0) return -1;
+    DbMsg *m = &g_db[id];
+    for (int p = 0; p < m->nparts; p++) g_rec_owner[m->rec[p]] = 0; /* no ocupa memoria del telefono */
+    m->storage = MN_SMS_STORAGE_SIM;
+    m->nparts = 1;
+    m->rec[0] = sim_index;
+    db_build_nodes(id);
+    m->node[0]->longsms_next = NULL;
+    return id;
+}
+
+static void db_delete(DbMsg *m);
+void host_stock_delete(int id) { if (host_db_exists(id)) { db_delete(&g_db[id]); g_del_n--; } }
+int host_db_total(void) { return g_db_n; }
+int host_db_exists(int id) { return id >= 0 && id < g_db_n && g_db[id].used; }
+int host_db_unread(int id) { return g_db[id].mo_mt == MMISMS_MT_NOT_READ; }
+uint32 host_db_time_of(int id) { return g_db[id].time; }
+MMISMS_STATE_T *host_db_node(int id) { return g_db[id].node[0]; }
+const char *host_db_num(int id) { return g_db[id].num; }
 
 int host_db_count_records(void) { int n = 0; for (int i = 0; i < (int)MMISMS_MAX_ME_NUM_V2; i++) if (g_rec_owner[i]) n++; return n; }
 int host_db_count_msgs(void) { int n = 0; for (int i = 0; i < g_db_n; i++) if (g_db[i].used) n++; return n; }
@@ -356,6 +398,7 @@ static DbMsg *db_by_node(const MMISMS_STATE_T *st) {
 uint32 host_GetAddrByOrder(const MMISMS_STATE_T *st, uint32 *sim, char *out, uint32 max) {
     DbMsg *m = db_by_node(st);
     if (!m) return 0;
+    if (is_alpha_num(m->num)) return 0; /* 0x88388ffc: TON 5 -> devuelve 0 sin tocar 'out' */
     if (sim) *sim = m->sim;
     strncpy(out, m->num, max); out[max] = 0;
     return (uint32)strlen(out);
@@ -401,15 +444,27 @@ uint32 host_MMINV_Write(uint32 item, const void *buf) {
     return 1;
 }
 
+int host_deleted_count(void) { return g_del_n; }
+int host_deleted_id(int i) { return g_del_ids[i]; }
 static void db_delete(DbMsg *m) {
-    for (int p = 0; p < m->nparts; p++) { g_rec_owner[m->rec[p]] = 0; memset(g_rec_tag[m->rec[p]], 0, 8); }
+    if (m->storage == MN_SMS_STORAGE_ME) {
+        for (int p = 0; p < m->nparts; p++) { g_rec_owner[m->rec[p]] = 0; memset(g_rec_tag[m->rec[p]], 0, 8); }
+    }
     m->used = 0;
+    if (g_del_n < DB_MAX) g_del_ids[g_del_n++] = (int)(m - g_db);
 }
 
 uint32 host_MNSMS_UpdateSmsStatus(uint32 sim, uint32 storage, uint16 rec, uint32 st) {
-    (void)sim;
-    if (storage != MN_SMS_STORAGE_ME || rec >= MMISMS_MAX_ME_NUM_V2 || !g_rec_owner[rec]) return 0;
-    DbMsg *m = &g_db[g_rec_owner[rec] - 1];
+    DbMsg *m = NULL;
+    if (storage == MN_SMS_STORAGE_SIM) {
+        for (int i = 0; i < g_db_n; i++) {
+            if (g_db[i].used && g_db[i].storage == MN_SMS_STORAGE_SIM && g_db[i].sim == sim && g_db[i].rec[0] == rec) m = &g_db[i];
+        }
+        if (!m) return 0;
+    } else {
+        if (storage != MN_SMS_STORAGE_ME || rec >= MMISMS_MAX_ME_NUM_V2 || !g_rec_owner[rec]) return 0;
+        m = &g_db[g_rec_owner[rec] - 1];
+    }
     if (st == MN_SMS_FREE_SPACE) db_delete(m);
     else if (st == MN_SMS_MT_READED && m->mo_mt == MMISMS_MT_NOT_READ) m->mo_mt = MMISMS_MT_HAVE_READ;
     else if (st == MN_SMS_MT_TO_BE_READ && m->mo_mt == MMISMS_MT_HAVE_READ) m->mo_mt = MMISMS_MT_NOT_READ;
@@ -447,8 +502,9 @@ uint8 host_GetPBName(const uint8 *num, MMI_STRING_T *out, uint16 max) { return (
 uint32 host_PB_GetNameByNumber(const void *bcd, MMI_STRING_T *out, uint32 max, uint32 z) {
     (void)z;
     const uint8 *b = bcd; char num[40]; int p = 0;
+    if ((b[1] >> 4) == 5) return 0;
     if (b[1] == 0x91) num[p++] = '+';
-    for (int i = 0; i < b[0] - 1 && p < 36; i++) { uint8 lo = b[2 + i] & 15, hi = b[2 + i] >> 4; if (lo > 9) break; num[p++] = '0' + lo; if (hi > 9) break; num[p++] = '0' + hi; }
+    for (int i = 0; i < b[0] && p < 36; i++) { uint8 lo = b[2 + i] & 15, hi = b[2 + i] >> 4; if (lo > 9) break; num[p++] = '0' + lo; if (hi > 9) break; num[p++] = '0' + hi; }
     num[p] = 0;
     return pb_fill(pb_find(num), out, max);
 }
@@ -458,26 +514,117 @@ void host_GetPBName_Stock(const MMISMS_STATE_T *st, MMI_STRING_T *out, uint16 ma
 }
 
 /* ---------------- Envio ---------------- */
+#define SENT_MAX 4096
+typedef struct { char num[48]; char *body; } SentRec;
+static SentRec g_sent[SENT_MAX];
+static int g_sent_n = 0;
+int host_sent_count(void) { return g_sent_n; }
+const char *host_sent_num(int i) { return g_sent[i].num; }
+const char *host_sent_body(int i) { return g_sent[i].body; }
+
 static char g_dest_num[48];
+static int g_send_mode = HOST_SEND_OK, g_hold_cnf = 0, g_rec_at_cnf = 0;
+void host_set_send_mode(int m) { g_send_mode = m; }
+void host_set_send_latency(int hold, int at_cnf) { g_hold_cnf = hold; g_rec_at_cnf = at_cnf; }
 void host_ClearDestList(void) { g_dest_num[0] = 0; }
 uint8 host_AppendDestAddr(const char *num, uint8 len, void *d) { (void)d; memcpy(g_dest_num, num, len); g_dest_num[len] = 0; return 1; }
-static int g_pending_cnf = 0, g_pending_cnf_sim = 0;
+
+typedef struct { int mode, sim, rec_done; char num[48]; char body[1200]; } PendSend;
+static PendSend g_pend[16];
+static int g_pend_n = 0;
+
+static void send_store(PendSend *p) {
+    if (p->rec_done) return;
+    p->rec_done = 1;
+    if (p->mode == HOST_SEND_OK_NOSAVE || p->mode == HOST_SEND_FAIL_NOSAVE) return;
+    HostSmsSpec s = { p->num, (uint8)(p->mode == HOST_SEND_FAIL ? 3 : 2), 0, (uint8)p->sim, g_now, p->body };
+    host_db_add(&s);
+}
+
+void host_send_cnf(void) {
+    if (!g_pend_n) return;
+    PendSend p = g_pend[0];
+    memmove(&g_pend[0], &g_pend[1], (size_t)(--g_pend_n) * sizeof(PendSend));
+    send_store(&p);
+    int ok = (p.mode == HOST_SEND_OK || p.mode == HOST_SEND_OK_NOSAVE);
+    sms_v2_on_send_cnf((uint32)ok, (uint32)p.sim);
+}
+
 uint32 host_SendSmsWithData(uint32 sim, uint8 resend, const void *dest, const wchar *w, uint32 wl, const void *cb) {
     (void)resend; (void)dest; (void)cb;
+    if (g_send_mode == HOST_SEND_REFUSED || g_pend_n >= 16) return 0;
     g_st.sends++;
-    char u8[400]; int p = 0;
-    for (uint32 i = 0; i < wl && p < 390; i++) { wchar c = w[i]; if (c < 0x80) u8[p++] = (char)c; else if (c < 0x800) { u8[p++] = (char)(0xC0 | (c >> 6)); u8[p++] = (char)(0x80 | (c & 63)); } }
-    u8[p] = 0;
-    strcpy(g_last_sent, u8);
-    HostSmsSpec s = { g_dest_num, 2, 0, (uint8)sim, g_now, u8 };
-    host_db_add(&s);
-    g_pending_cnf = 1; g_pending_cnf_sim = (int)sim;
+    PendSend *q = &g_pend[g_pend_n++];
+    memset(q, 0, sizeof(*q));
+    int p = 0;
+    for (uint32 i = 0; i < wl && p < 1190; i++) { wchar c = w[i]; if (c < 0x80) q->body[p++] = (char)c; else if (c < 0x800) { q->body[p++] = (char)(0xC0 | (c >> 6)); q->body[p++] = (char)(0x80 | (c & 63)); }
+        else { q->body[p++] = (char)(0xE0 | (c >> 12)); q->body[p++] = (char)(0x80 | ((c >> 6) & 63)); q->body[p++] = (char)(0x80 | (c & 63)); } }
+    q->body[p] = 0;
+    q->sim = (int)sim;
+    q->mode = g_send_mode;
+    strcpy(q->num, g_dest_num);
+    strcpy(g_last_sent, q->body);
+    if (g_sent_n < SENT_MAX) { strcpy(g_sent[g_sent_n].num, g_dest_num); g_sent[g_sent_n].body = strdup(q->body); g_sent_n++; }
+    if (!g_rec_at_cnf) send_store(q);
     return 1;
 }
 uint32 host_MakeCall(uint32 sim, const uint8 *n, uint16 l, uint32 a, uint32 b, uint32 c, uint32 d, uint32 e) {
     (void)sim; (void)n; (void)l; (void)a; (void)b; (void)c; (void)d; (void)e; g_st.calls_made++; return 1;
 }
-uint32 host_SMS_ReadByOrder(const MMISMS_STATE_T *st, void (*cb)(void *), uint32 z, uint32 w) { (void)st; (void)cb; (void)z; (void)w; return 0; }
+/* Lectura asincrona (SMS en SIM): el aviso llega por la cola, como en el telefono */
+static struct { void (*cb)(void *); uint32 win; int id; int pending; } g_rd;
+static int g_rd_cur = -1;
+uint32 host_SMS_ReadByOrder(const MMISMS_STATE_T *st, void (*cb)(void *), uint32 z, uint32 w) {
+    (void)z;
+    DbMsg *m = db_by_node(st);
+    g_rd.cb = cb; g_rd.win = w; g_rd.id = m ? (int)(m - g_db) : -1; g_rd.pending = 1;
+    return 1;
+}
+static int read_done_step(void) {
+    if (!g_rd.pending) return 0;
+    g_rd.pending = 0;
+    uint32 p[8] = { 0 };
+    g_rd_cur = g_rd.id;
+    p[0] = (g_rd.id >= 0 && g_db[g_rd.id].used) ? 1u : 0u;
+    p[4] = g_rd.win; /* +0x10 */
+    g_rd.cb(p);
+    return 1;
+}
+void host_SMS_GetReadContent(void *blk) { memset(blk, 0, 0x728); memcpy(blk, &g_rd_cur, sizeof(int)); }
+void host_SMS_ExtractReadBody(const void *blk, wchar *w, uint16 *n) {
+    int id; memcpy(&id, blk, sizeof(int));
+    *n = 0;
+    if (id < 0) return;
+    memcpy(w, g_db[id].body, g_db[id].len * 2u); w[g_db[id].len] = 0; *n = g_db[id].len;
+}
+
+/* ---------------- Dictado simulado ---------------- */
+static struct { char txt[4000]; uint16 delay, waited; uint8 err, fails_left, avail, audio, rec, busy; int starts, retries; } g_v = { "Hola, ya estoy saliendo para all\xC3\xA1. Llego en 20 minutos.", 8, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
+void host_voice_script(const char *u, uint16 delay, uint8 err, uint8 fails) { strncpy(g_v.txt, u, sizeof(g_v.txt) - 1); g_v.delay = delay; g_v.err = err; g_v.fails_left = fails; }
+void host_voice_set_available(uint8 y) { g_v.avail = y; }
+int host_voice_starts(void) { return g_v.starts; }
+int host_voice_retries(void) { return g_v.retries; }
+int host_voice_has_audio(void) { return g_v.audio; }
+uint8 host_voice_available(void) { return g_v.avail; }
+uint8 host_voice_start(void) { if (g_v.err == VOICE_ERR_MIC) return 0; g_v.starts++; g_v.rec = 1; g_v.audio = 0; g_v.busy = 0; return 1; }
+void host_voice_tick(void) { if (g_v.busy && g_v.waited < 0xFFF0) g_v.waited++; }
+uint8 host_voice_level(void) { return (uint8)((g_ms / 100 * 5u + 3u) % 8u); }
+uint8 host_voice_stop(void) { if (!g_v.rec) return 0; g_v.rec = 0; g_v.audio = 1; g_v.busy = 1; g_v.waited = 0; return 1; }
+uint8 host_voice_poll(wchar *out, uint16 cap, uint16 *len) {
+    if (!g_v.busy) return VOICE_POLL_ERROR;
+    if (g_v.waited < g_v.delay) return VOICE_POLL_WAIT;
+    if (g_v.err && g_v.fails_left) { g_v.fails_left--; g_v.busy = 0; return VOICE_POLL_ERROR; }
+    *len = host_utf8_to_w(g_v.txt, out, cap); g_v.busy = 0; g_v.audio = 0;
+    return VOICE_POLL_DONE;
+}
+uint8 host_voice_progress(void) {
+    if (g_v.err == VOICE_ERR_NET && g_v.fails_left) return VOICE_PROGRESS_NO_NET;
+    uint32 half = g_v.delay / 2u + 1u;
+    return g_v.waited >= half ? VOICE_PROGRESS_SERVER : (uint8)(g_v.waited * 100u / half);
+}
+uint8 host_voice_last_error(void) { return g_v.err; }
+uint8 host_voice_retry(void) { if (!g_v.audio) return 0; g_v.retries++; g_v.busy = 1; g_v.waited = 0; return 1; }
+void host_voice_cancel(void) { g_v.rec = 0; g_v.audio = 0; g_v.busy = 0; }
 
 /* ---------------- Framebuffer + texto ---------------- */
 static uint16 g_fb[LCD_H][LCD_W];
@@ -582,9 +729,27 @@ static QMsg g_q[256];
 static int g_qh = 0, g_qt = 0;
 typedef struct { int used; uint8 id; uint32 win, period_ms, next_ms; } Tmr;
 static Tmr g_tmr[16];
-static uint32 g_ms = 0;
 
+static int g_sync_focus = 0, g_native_edit = 0;
+void host_set_sync_focus(int y) { g_sync_focus = y; }
+void host_set_native_edit(int y) { g_native_edit = y; }
+
+/* Control de edicion nativo. Como en Stock V05 (MMK_DispatchMsg 0x88b2919e) la ventana recibe la
+ * tecla PRIMERO y el control solo si la ventana devolvio 0. */
+#define EDIT_BASE 0x81F00000u
+typedef struct { int used; uint32 handle, win; uint8 active; uint16 max, len, cur; uint8 pad[0x88 - 20]; uint32 im; uint32 im_mode; GUI_RECT_T box; uint16 font; wchar txt[1024]; } Edit;
+_Static_assert(offsetof(Edit, im) == 0x88, "el puntero de IM va en +0x88 como en Stock");
+static const uint8 k_im[5][2] = { { 1, 0x11 }, { 1, 0x01 }, { 1, 0x21 }, { 0, 0x02 }, { 2, 0x11 } }; /* metodo, tipo */
+uint32 host_IM_GetMethod(uint32 im) { return k_im[*(uint32 *)im % 5][0]; }
+uint32 host_IM_GetType(uint32 im) { return k_im[*(uint32 *)im % 5][1]; }
+static Edit *g_ed = (Edit *)EDIT_BASE;
+static Edit *edit_by_handle(uint32 h) { for (int i = 0; i < 4; i++) if (g_ed[i].used && g_ed[i].handle == h) return &g_ed[i]; return NULL; }
+static Edit *edit_of_win(uint32 w) { for (int i = 0; i < 4; i++) if (g_ed[i].used && g_ed[i].win == w) return &g_ed[i]; return NULL; }
+static void edit_destroy_of(uint32 w) { Edit *e = edit_of_win(w); if (e) e->used = 0; }
+
+static uint8 edit_proc(Edit *e, uint32 msg);
 static Win *win_find(uint32 id) { for (int i = 0; i < g_nwin; i++) if (g_win[i].id == id) return &g_win[i]; return NULL; }
+int host_win_open(uint32 id) { return win_find(id) != NULL; }
 uint32 host_top_win(void) { return g_nwin ? g_win[g_nwin - 1].id : 0; }
 int host_win_depth(void) { return g_nwin; }
 
@@ -613,13 +778,21 @@ uint8 host_MMK_CloseWin(uint32 id) {
     memmove(&g_win[idx], &g_win[idx + 1], (g_nwin - idx - 1) * sizeof(Win));
     g_nwin--;
     proc(id, MSG_CLOSE_WINDOW, NULL);
-    if (was_top && g_nwin) post(g_win[g_nwin - 1].id, MSG_GET_FOCUS, NULL);
+    edit_destroy_of(id);
+    if (was_top && g_nwin) {
+        if (g_sync_focus) g_win[g_nwin - 1].proc(g_win[g_nwin - 1].id, MSG_GET_FOCUS, NULL);
+        else post(g_win[g_nwin - 1].id, MSG_GET_FOCUS, NULL);
+    }
     return 1;
 }
 uint8 host_MMK_IsOpenWin(uint32 id) { return win_find(id) ? 1 : 0; }
 uint32 host_MMK_GetFocusWin(void) { return host_top_win(); }
 uint8 host_MMK_IsFocusWin(uint32 id) { return host_top_win() == id; }
-uint8 host_MMK_SendMsg(uint32 h, uint32 msg, const void *p) { Win *w = win_find(h); if (!w) return 0; return (uint8)w->proc(h, msg, p); }
+uint8 host_MMK_SendMsg(uint32 h, uint32 msg, const void *p) {
+    Edit *e = edit_by_handle(h);
+    if (e) return edit_proc(e, msg);
+    Win *w = win_find(h); if (!w) return 0; return (uint8)w->proc(h, msg, p);
+}
 uint8 host_MMK_PostMsg(uint32 h, uint32 msg, const void *p, uint32 sz) { (void)sz; if (!win_find(h)) return 0; post(h, msg, p); return 1; }
 uint8 host_MMK_StartWinTimer(uint32 win, uint32 ms, uint32 per, const char *f, uint32 l) {
     (void)f; (void)l;
@@ -627,21 +800,115 @@ uint8 host_MMK_StartWinTimer(uint32 win, uint32 ms, uint32 per, const char *f, u
     return 0;
 }
 void host_MMK_StopTimer(uint8 id) { if (id >= 1 && id <= 16) g_tmr[id - 1].used = 0; }
-void *host_MMK_CreateControl(const MMI_CONTROL_CREATE_T *cr) { (void)cr; return NULL; } /* sin edit nativo: la UI dibuja el texto */
-uint32 host_IGUICTRL_GetCtrlHandle(const void *p) { (void)p; return 0; }
-void *host_MMK_GetCtrlPtr(uint32 h) { (void)h; return NULL; }
+void *host_MMK_CreateControl(const MMI_CONTROL_CREATE_T *cr) {
+    if (!g_native_edit) return NULL; /* sin control nativo: la UI dibuja y edita el texto */
+    const GUIEDIT_INIT_DATA_T *in = cr->init_data_ptr;
+    for (int i = 0; i < 4; i++) if (!g_ed[i].used) {
+        memset(&g_ed[i], 0, sizeof(Edit));
+        g_ed[i].used = 1; g_ed[i].handle = 0x00700000u + cr->ctrl_id; g_ed[i].win = cr->parent_win_handle;
+        g_ed[i].im = (uint32)&g_ed[i].im_mode;
+        g_ed[i].active = 1; g_ed[i].max = in->str_max_len > 1000 ? 1000 : in->str_max_len;
+        return &g_ed[i];
+    }
+    return NULL;
+}
+uint32 host_IGUICTRL_GetCtrlHandle(const void *p) { return p ? ((const Edit *)p)->handle : 0; }
+void *host_MMK_GetCtrlPtr(uint32 h) { return edit_by_handle(h); }
+/* El control se dibuja solo, como el de Stock: fondo propio y las ultimas lineas que entran */
+static void edit_draw(Edit *e) {
+    if (!e || e->box.right <= e->box.left || e->win != host_top_win()) return;
+    const GUI_LCD_DEV_INFO dev = { 0u, 0u };
+    uint16 ls[80], ll[80], font = e->font ? e->font : 16u;
+    nokia_draw_rect(&dev, e->box.left, e->box.top, e->box.right, e->box.bottom, S30_CARD_565);
+    if (e->len == 0) return;
+    int lh = font + 3, rows = (e->box.bottom - e->box.top + 1) / lh; if (rows < 1) rows = 1;
+    int n = nokia_wstr_wrap(e->txt, e->len, font, (int16)(e->box.right - e->box.left - 4), ls, ll, 80u);
+    int first = n > rows ? n - rows : 0;
+    for (int i = first; i < n; i++) nokia_draw_text(&dev, (int16)(e->box.left + 2), (int16)(e->box.top + (i - first) * lh), e->box.right, (int16)(e->box.top + (i - first + 1) * lh), &e->txt[ls[i]], ll[i], font, S30_WHITE_888, ALIGN_LEFT);
+}
+uint8 host_GUIAPICTRL_SetBothRect(uint32 h, const GUI_BOTH_RECT_T *b) { Edit *e = edit_by_handle(h); if (e) e->box = b->v_rect; return e != NULL; }
+void host_EDIT_SetStyle(uint32 h, uint32 s) { (void)h; (void)s; }
+void host_EDIT_SetFont(uint32 h, const uint32 *f, const uint16 *c) { Edit *e = edit_by_handle(h); (void)c; if (e && f) e->font = (uint16)*f; }
+void host_EDIT_SetDividingLine(uint32 h, uint16 w, uint16 c) { (void)h; (void)w; (void)c; }
+void host_EDIT_SetHandleRedKey(uint32 f, uint32 h) { (void)f; (void)h; }
+uint32 host_EDIT_SetDispImIcon(uint32 h, uint32 d) { (void)h; (void)d; return 1; }
+void host_EDIT_GetString(uint32 h, MMI_STRING_T *o) { Edit *e = edit_by_handle(h); o->wstr_ptr = e ? e->txt : NULL; o->wstr_len = e ? e->len : 0; }
+void host_EDIT_SetString(uint32 h, const wchar *w, uint16 n) {
+    Edit *e = edit_by_handle(h); if (!e) return;
+    if (n > e->max) n = e->max;
+    memmove(e->txt, w, n * 2u); e->txt[n] = 0; e->len = n; e->cur = n;
+    edit_draw(e);
+}
+uint32 host_EDIT_ClearAllStr(uint32 h) { Edit *e = edit_by_handle(h); if (e) { e->len = 0; e->cur = 0; e->txt[0] = 0; edit_draw(e); } return 1; }
+void host_MMK_SetCtrlDisableActive(uint32 h, uint32 dis) { Edit *e = edit_by_handle(h); if (e && dis) e->active = 0; }
+uint8 host_MMK_SetActiveCtrl(uint32 h, uint8 p) { (void)p; Edit *e = edit_by_handle(h); if (e) e->active = 1; return e != NULL; }
+
+static void edit_changed(Edit *e) { edit_draw(e); post(e->win, MSG_EDIT_UPDATE, NULL); }
+static uint8 edit_proc(Edit *e, uint32 msg) {
+    uint32 k = msg & 0xFFu, base = msg & 0xFF00u;
+    if (msg == MSG_CTL_PAINT) { edit_draw(e); return 1; }
+    if (base == MSG_KEYDOWN_BASE && ((k >= KEY_1 && k <= KEY_9) || k == KEY_0)) {
+        if (e->len < e->max) {
+            memmove(&e->txt[e->cur + 1], &e->txt[e->cur], (size_t)(e->len - e->cur) * 2u);
+            e->txt[e->cur++] = (wchar)(k == KEY_0 ? ' ' : "abcdefghi"[k - KEY_1]);
+            e->len++;
+            edit_changed(e);
+        }
+        return 1;
+    }
+    if ((msg == MSG_KEYDOWN_CANCEL || msg == MSG_KEYREPEAT_CANCEL) && e->len > 0) {
+        if (e->cur > 0) { memmove(&e->txt[e->cur - 1], &e->txt[e->cur], (size_t)(e->len - e->cur) * 2u); e->cur--; e->len--; edit_changed(e); }
+        return 1;
+    }
+    if (msg == MSG_KEYDOWN_LEFT) { if (e->cur) e->cur--; return 1; }
+    if (msg == MSG_KEYDOWN_RIGHT) { if (e->cur < e->len) e->cur++; return 1; }
+    if (msg == MSG_KEYDOWN_HASH) { e->im_mode++; post(e->win, MSG_EDIT_IMSYNC, NULL); return 1; }
+    return 0;
+}
+int host_native_edit_active(void) { Edit *e = edit_of_win(host_top_win()); return e && e->active; }
+int host_native_edit_on(uint32 win) { return edit_of_win(win) != NULL; }
+void host_edit_text_of(uint32 win, char *out, uint32 cap) {
+    Edit *e = edit_of_win(win); uint32 p = 0;
+    for (int i = 0; e && i < e->len && p + 4 < cap; i++) { wchar c = e->txt[i]; if (c < 0x80) out[p++] = (char)c; else if (c < 0x800) { out[p++] = (char)(0xC0 | (c >> 6)); out[p++] = (char)(0x80 | (c & 63)); } else { out[p++] = (char)(0xE0 | (c >> 12)); out[p++] = (char)(0x80 | ((c >> 6) & 63)); out[p++] = (char)(0x80 | (c & 63)); } }
+    out[p] = 0;
+}
+const char *host_edit_text(void) {
+    static char u[4000]; int p = 0; Edit *e = edit_of_win(host_top_win());
+    for (int i = 0; e && i < e->len; i++) { wchar c = e->txt[i]; if (c < 0x80) u[p++] = (char)c; else if (c < 0x800) { u[p++] = (char)(0xC0 | (c >> 6)); u[p++] = (char)(0x80 | (c & 63)); } else { u[p++] = (char)(0xE0 | (c >> 12)); u[p++] = (char)(0x80 | ((c >> 6) & 63)); u[p++] = (char)(0x80 | (c & 63)); } }
+    u[p] = 0; return u;
+}
+void host_edit_type(const char *utf8) {
+    Edit *e = edit_of_win(host_top_win());
+    if (!e || !e->active) return;
+    static wchar w[1024]; uint16 n = host_utf8_to_w(utf8, w, 1024);
+    for (uint16 i = 0; i < n && e->len < e->max; i++) { e->txt[e->len++] = w[i]; }
+    e->txt[e->len] = 0; e->cur = e->len;
+    edit_changed(e); host_pump();
+}
 uint32 host_MMK_GetWinAddData(uint32 id) { Win *w = win_find(id); return w ? w->add : 0; }
 void *host_MMK_GetWinAddDataPtr(uint32 id) { Win *w = win_find(id); return w ? (void *)w->add : NULL; }
 
+/* Despacho de una tecla como MMK_DispatchMsg: ventana y, si no la quiso, control activo */
+static void dispatch_key(uint32 msg) {
+    if (!g_nwin) return;
+    uint32 id = g_win[g_nwin - 1].id;
+    uint8 used = (uint8)g_win[g_nwin - 1].proc(id, msg, NULL);
+    if (used) return;
+    Edit *e = edit_of_win(id);
+    if (e && e->active && win_find(id)) (void)edit_proc(e, msg);
+}
+
 void host_pump(void) {
-    for (int guard = 0; guard < 2000; guard++) {
-        if (g_pending_cnf) { g_pending_cnf = 0; sms_v2_on_send_cnf(1, (uint32)g_pending_cnf_sim); continue; }
+    for (int guard = 0; guard < 4000; guard++) {
+        if (g_pend_n && !g_hold_cnf) { host_send_cnf(); continue; }
+        if (read_done_step()) continue;
         if (g_qh == g_qt) return;
         QMsg m = g_q[g_qh]; g_qh = (g_qh + 1) & 255;
         Win *w = win_find(m.id);
         if (w) w->proc(m.id, m.msg, m.param);
     }
     fprintf(stderr, "  [HOST] cola de mensajes no se vacia (posible bucle)\n");
+    exit(3);
 }
 
 void host_tick(uint32 ms) {
@@ -663,27 +930,40 @@ void host_tick(uint32 ms) {
 }
 
 void host_key(uint32 msg) {
-    if (g_nwin) host_MMK_SendMsg(g_win[g_nwin - 1].id, msg, NULL);
+    dispatch_key(msg);
     host_pump();
 }
+
+void host_press(uint32 key) {
+    host_key(MSG_KEYDOWN_BASE | key); host_key(MSG_KEYUP_BASE | key); host_key(MSG_KEYPRESSUP_BASE | key);
+}
+void host_press_long(uint32 key, int repeats) {
+    host_key(MSG_KEYDOWN_BASE | key); host_tick(600); host_key(MSG_KEYLONG_BASE | key);
+    for (int i = 0; i < repeats; i++) host_key(MSG_KEYREPEAT_BASE | key);
+    host_key(MSG_KEYUP_BASE | key);
+}
+void host_close_all(void) { while (g_nwin) { host_MMK_CloseWin(g_win[g_nwin - 1].id); host_pump(); } }
 
 void host_incoming(const char *num, const char *utf8, uint8 sim) {
     HostSmsSpec s = { num, 1, 1, sim, g_now, utf8 };
     int id = host_db_add(&s);
-    if (id >= 0) sms_v2_on_incoming_sms_order(g_db[id].node[0]);
+    if (id >= 0) { sms_v2_on_incoming_sms_order(g_db[id].node[0]); sms_v2_hook_incoming_refresh(); }
     host_pump();
 }
 
 /* Llamadas a ventanas nativas: solo registrar */
+static int g_prompts = 0;
+int host_prompts(void) { return g_prompts; }
+void host_ShowNewMsgPrompt(void) { g_prompts++; }
+void host_WriteMsgWithData_Stock(uint32 a, const MMI_STRING_T *b, uint32 c, const uint8 *d, uint32 e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 void host_OpenPBPicker(uint32 a, uint32 b, uint32 c, uint16 d, uint32 e, void (*cb)(uint32)) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)cb; }
 void host_EnterSimMsgWin(void) { }
 void host_EnterVoicemailWin(void) { }
 void host_EnterCellBcastWin(void) { }
+void host_EnterStockSetWin(void) { }
+void host_EnterTemplatesWin(void) { }
 void host_EnterClassicSms(uint8 r) { (void)r; }
 void host_MMISMS_SaveNumToPB(const MMISMS_STATE_T *st, const char *n) { (void)st; (void)n; }
-uint32 host_EDIT_ClearAllStr(uint32 c) { (void)c; return 0; }
-void host_EDIT_GetString(uint32 c, MMI_STRING_T *o) { (void)c; o->wstr_ptr = NULL; o->wstr_len = 0; }
-void host_EDIT_SetString(uint32 c, const wchar *w, uint16 l) { (void)c; (void)w; (void)l; }
 
 /* ---------------- PNG (deflate "stored", sin zlib) ---------------- */
 static uint32 crc_tab[256];
@@ -719,6 +999,17 @@ void host_save_png(const char *path) {
     chunk(f, "IHDR", ih, 13); chunk(f, "IDAT", z, zp); chunk(f, "IEND", NULL, 0);
     fclose(f); free(raw); free(z);
 }
+
+static uint16 g_fb_ref[LCD_H][LCD_W];
+void host_fb_mark(void) { memcpy(g_fb_ref, g_fb, sizeof(g_fb_ref)); }
+int host_fb_diff(int b[4]) {
+    int n = 0; b[0] = LCD_W; b[1] = LCD_H; b[2] = b[3] = -1;
+    for (int y = 18; y < (int)LCD_H; y++) for (int x = 0; x < (int)LCD_W; x++) if (g_fb[y][x] != g_fb_ref[y][x]) {
+        n++; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+    }
+    return n;
+}
+uint32 host_fb_crc(void) { return crc32b((const uint8 *)g_fb[18], (LCD_H - 18) * LCD_W * 2, 0); }
 
 /* Barra de estado nativa simulada (la dibuja MOCOR, no nosotros) */
 static void draw_native_statusbar(void) {
