@@ -53,9 +53,9 @@ ELF_PATH = OUT_DIR / "sms_v2.elf"
 BIN_PATH = OUT_DIR / "sms_v2_payload.bin"
 OUT_USER_IMG = OUT_DIR / "EXEC_USER_IMAGE.bin"
 OUT_MMI_RES = OUT_DIR / "mmi_res_240X320.bin"
-OUT_PAC = OUT_DIR / "CT16S_LS01_240X320_B28B_V2000_SMS_V2.pac"
-OUT_PAC_HEB = OUT_DIR / "CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac"
-DELIVERY_PAC = V2000_ROOT / "05_ROM_LISTA_PARA_FLASHEAR" / "CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac"
+# Nombre propio: los de antes son iguales a los de ROMs que en el telefono se reiniciaban.
+OUT_PAC = OUT_DIR / "V2000_ROM_V3.pac"
+DELIVERY_PAC = V2000_ROOT / "05_ROM_LISTA_PARA_FLASHEAR" / "V2000_ROM_V3.pac"
 
 USER_BASE = 0x88000000
 # SHA-256 del EXEC_USER_IMAGE.bin de Stock V05 10222025: todos los VAs de este script valen solo para el
@@ -935,12 +935,11 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
     user_sha = hashlib.sha256(img).hexdigest()
     print(f"Wrote {OUT_USER_IMG} ({len(img)} bytes, SHA256={user_sha})")
 
-    repack_pac(FOX_PAC, bytes(img), bytes(res), OUT_PAC_HEB)
-    shutil.copy2(OUT_PAC_HEB, OUT_PAC)
+    repack_pac(FOX_PAC, bytes(img), bytes(res), OUT_PAC)
     DELIVERY_PAC.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(OUT_PAC_HEB, DELIVERY_PAC)
-    pac_sha = hashlib.sha256(OUT_PAC_HEB.read_bytes()).hexdigest()
-    print(f"Wrote {OUT_PAC_HEB} ({OUT_PAC_HEB.stat().st_size} bytes, SHA256={pac_sha})")
+    shutil.copy2(OUT_PAC, DELIVERY_PAC)
+    pac_sha = hashlib.sha256(OUT_PAC.read_bytes()).hexdigest()
+    print(f"Wrote {OUT_PAC} ({OUT_PAC.stat().st_size} bytes, SHA256={pac_sha})")
     print(f"Copied ready-to-flash ROM -> {DELIVERY_PAC}")
 
 

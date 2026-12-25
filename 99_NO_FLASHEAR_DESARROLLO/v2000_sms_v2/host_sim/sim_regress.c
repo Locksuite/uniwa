@@ -631,7 +631,7 @@ static void t_v_overflow(void) {
     shot("v06_falta_enviar");
     char all[2800] = ""; int guard = 0;
     while (reply_text()[0] && guard++ < 14) { host_set_now(host_now() + 2); KD(WEB); }
-    for (int i = 0; i < host_sent_count(); i++) { if (i) strcat(all, " "); strcat(all, host_sent_body(i)); }
+    for (int i = 0; i < host_sent_count(); i++) { if (i) strcat(all, " "); strcat(all, host_sent_body(i)); if (all[strlen(all) - 1] == ' ') all[strlen(all) - 1] = 0; }
     CHECK(!strcmp(all, big), "la suma de los %d SMS es el dictado completo (%u de %u letras)", host_sent_count(), (unsigned)strlen(all), (unsigned)strlen(big));
 }
 static void t_v_overflow_leave(void) {
@@ -982,6 +982,27 @@ static void t_dcs(void) {
     host_key(MSG_SMSV2_REFRESH); open_chat(ANA);
     for (int i = 0; i < 6; i++) CHECK(!strcmp(cuerpo(RT()->msg_count - 6 + i), k[i].t), "DCS %02X: '%s'", k[i].dcs, cuerpo(RT()->msg_count - 6 + i));
 }
+/* 48. Primer arranque sobre el V05: los SMS bloqueados y las carpetas que ya habia siguen igual */
+static void t_marcas_stock(void) {
+    uint32 *n17 = (uint32 *)MMISMS_RAM_NV17_ADDR; uint8 n8[200] = { 0 };
+    static const uint16 rec[] = { 0, 1, 7, 8, 100, 187, 188, 189, 199 };
+    host_reiniciar();
+    for (int malo = 0; malo < 2; malo++) {
+        memset(n17, 0, 800); memset(n8, 0, 200);
+        for (int i = 0; i < 9; i++) { n17[rec[i]] = (uint32)(i % 7 + 1); n8[rec[i]] = 1; }
+        if (malo) n17[50] = 0x12345678; /* memoria de otra ROM */
+        sdk_MMINV_Write(NV_SMS_LOCK_ITEM_ID, n8);
+        sms_v2_cold_boot_init();
+        for (int r = 0, i = 0; r < 1500; r++) {
+            int esta = i < 9 && rec[i] == r;
+            uint8 c = (esta && !malo) ? (uint8)(i % 7 + 1) : 0, b = (esta && !malo) ? 1 : 0;
+            CHECK(sms_v2_nv17_get_nibble((uint16)r) == c && sms_v2_nv8_get_bit((uint16)r) == b, "SMS %d: carpeta %u bloqueo %u", r, sms_v2_nv17_get_nibble((uint16)r), sms_v2_nv8_get_bit((uint16)r));
+            if (esta) i++;
+        }
+        sms_v2_nv17_set_nibble(1499, 5); sms_v2_persist_save(); sms_v2_cold_boot_init();
+        CHECK(sms_v2_nv17_get_nibble(1499) == 5 && sms_v2_nv17_get_nibble(188) == (malo ? 0 : 7), "el segundo arranque ya no convierte");
+    }
+}
 static void t_recorridos(void) {
     for (int i = 0; i < 1400; i++) { char num[16]; snprintf(num, sizeof(num), "11333300%02d", i % 40); add(num, 1, i % 50 == 0, 0, T(1 + i / 60, 6, i % 60), "lleno"); }
     host_key(MSG_SMSV2_REFRESH);
@@ -1049,6 +1070,7 @@ static const Test k_tests[] = {
     { "45 recorridos con 1400 mensajes", t_recorridos, 1 },
     { "46 falta una parte", t_falta_parte, 0 },
     { "47 codificaciones", t_dcs, 0 },
+    { "48 marcas de Stock", t_marcas_stock, 0 },
 #if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_SIMULATED
     { "V1 dictar con la caja vacia", t_v_direct, 0 },
     { "V2 mantener # agrega", t_v_long_hash, 0 },

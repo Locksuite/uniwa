@@ -104,6 +104,15 @@ def strip_c_comments(text: str) -> str:
 
 def analyze_elf_stack(elf_path: Path) -> list[tuple[int, str]]:
     res = subprocess.run([str(OBJDUMP), "-d", str(elf_path)], capture_output=True, text=True, check=True)
+    # Despues de la ultima funcion viene .rodata y objdump lo muestra como si fuera codigo: contar solo hasta
+    # donde termina cada funcion segun la tabla de simbolos.
+    ends: dict[int, int] = {}
+    for line in subprocess.run([str(NM), "-S", str(elf_path)], capture_output=True, text=True, check=True).stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[2] in "tT":
+            ends[int(parts[0], 16) & ~1] = (int(parts[0], 16) & ~1) + int(parts[1], 16)
+    addr_re = re.compile(r"^\s*([0-9a-fA-F]+):\s")
+    end = None
     cur_fn = None
     cur_stack = 0
     frames: list[tuple[int, str]] = []
@@ -117,8 +126,10 @@ def analyze_elf_stack(elf_path: Path) -> list[tuple[int, str]]:
                 frames.append((cur_stack, cur_fn))
             cur_fn = m_fn.group(1)
             cur_stack = 0
+            end = ends.get(int(line.split()[0], 16))
             continue
-        if cur_fn is None:
+        m_addr = addr_re.match(line)
+        if cur_fn is None or (end is not None and m_addr and int(m_addr.group(1), 16) >= end):
             continue
         m_push = push_re.search(line)
         if m_push:

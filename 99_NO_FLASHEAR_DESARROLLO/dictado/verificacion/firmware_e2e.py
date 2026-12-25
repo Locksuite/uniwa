@@ -104,7 +104,7 @@ class Telefono:
         h(0x880B2B88, lambda e: e.ret(1482000000 + self.ms // 1000))
         h(0x8809E1B4, self._nv_leer); h(0x8809DE04, self._nv_guardar)
         h(0x885FAC34, lambda e: e.ret(1)); h(0x885FAD18, lambda e: e.ret(0))   # MMINV: aca no hubo arranque que cargue los ajustes
-        h(0x88AA9FDE, lambda e: (self.luz.append(e.r(0)), e.ret(0)))
+        h(0x88AAAA5E, lambda e: (self.luz.append(e.r(0)), e.ret(0)))
         h(0x88360E4A, lambda e: e.ret(1 if e.r(0) == 0 else 0))
         # --- red 4G: APN en la tabla real de perfiles; la maquina de estados se simula
         base = 0x81AC8B34
@@ -118,7 +118,9 @@ class Telefono:
         self.so, self.nso = {}, 0
         h(0x8832F532, self._socket); h(0x8832F8BC, self._opt); h(0x8832F884, self._connect)
         h(0x8832F916, self._send); h(0x8832F8F6, self._recv); h(0x8832F948, lambda e: e.ret(self.so.get(e.r(0), [0, 38])[1]))
-        h(0x8832F944, self._close); h(0x8832F2BC, self._dns)
+        h(0x8832F944, self._close); h(0x8832F2BC, lambda e: (self.mal.append("DNS que congela el telefono hasta 10 s"), e.ret(0)))
+        self.dns_vueltas = 0
+        h(0x882A2FAC, lambda e: e.ret(0x81D10000 + e.r(0))); h(0x882DE9A0, self._dns)
         # --- control de alineacion en nuestro codigo (el chip corta con SCTLR.A = 1)
         self.accesos, self.dec, self.md = 0, {}, Cs(CS_ARCH_ARM, CS_MODE_THUMB)
         self.md.detail = True
@@ -224,7 +226,15 @@ class Telefono:
         self.so.pop(e.r(0))[0].close(); e.ret(0)
 
     def _dns(self, e):
-        self.mal.append("DNS con una direccion numerica"); e.ret(0)
+        """La consulta de una vuelta: contesta "pendiente" 5 veces y despues la direccion."""
+        if e.cstr(e.r(0)) != "dictado.prueba" or e.r(1) != 2 or e.r(2) >> 8 != 0x81D100 or e.u32(e.r(13)):
+            self.mal.append("consulta DNS mal armada")
+        self.dns_vueltas += 1
+        if self.dns_vueltas % 6:
+            e.p32(e.r(3), 3); return e.ret(0)
+        he = e.alloc(64)
+        e.uc.mem_write(he, bytes(64)); e.uc.mem_write(he + 0x30, socket.inet_aton("127.0.0.1"))
+        e.p32(he + 0x18, he + 0x20); e.p32(he + 0x20, he + 0x30); e.p32(e.r(3), 0); e.ret(he)
 
     # --- uso
     def llamar(self, f, *a):
@@ -267,7 +277,7 @@ def verificar(kernel, user, elf):
     try:
         t = Telefono(kernel, user, sim, ram); e = t.e
         assert t.llamar(t.fun(1)) == 0, "sin configurar no puede ofrecerse"
-        sms = sms_configuracion(f"127.0.0.1:{dat['puerto']}", SECRETO).encode("utf-16-le")
+        sms = sms_configuracion(f"dictado.prueba:{dat['puerto']}", SECRETO).encode("utf-16-le")
         a, host = e.alloc(len(sms) + 2), e.alloc(128)
         e.uc.mem_write(a, sms)
         aplicar = sim["sms_v2_voice_cfg_apply"] | 1
@@ -280,17 +290,19 @@ def verificar(kernel, user, elf):
             k = 0
             while k < len(voz):
                 k = t.cien_ms(voz, k)
-            nivel = t.llamar(t.fun(4))
-            assert t.llamar(t.fun(5)) == 1, "no termino bien la grabacion"
+            nivel = t.llamar(t.fun(5))
+            assert t.llamar(t.fun(4)) & 1, "deberia seguir grabando"
+            assert t.llamar(t.fun(6)) == 1, "no termino bien la grabacion"
             assert [e.u32(0x81707A18 + 0x6C + 4 * i) for i in (0, 1)] == [0, 0], "quedo el aviso del microfono puesto"
-            out, n = e.alloc(4000), e.alloc(8)
+            donde, n = e.alloc(8), e.alloc(8)
             for _ in range(600):
                 t.cien_ms()
-                r = t.llamar(t.fun(6), out, 1600, n)
+                r = t.llamar(t.fun(7), donde, n)
                 if r: break
-            assert r == 1, f"no llego el texto: {r}, error {t.llamar(t.fun(8))}, avance {t.llamar(t.fun(7))}"
+            assert r == 1, f"no llego el texto: {r}, error {t.llamar(t.fun(9))}, avance {t.llamar(t.fun(8))}"
             largo = struct.unpack("<H", e.rd(n, 2))[0]
-            texto = e.rd(out, 2 * largo).decode("utf-16-le")
+            texto = e.rd(e.u32(donde), 2 * largo).decode("utf-16-le")
+            t.llamar(t.fun(11))                          # la pantalla suelta el audio y el texto despues de copiarlo
             assert texto == TEXTO, texto
             pcm = pcm_de(dat["motor"].pedidos[-1]["wav"])
             assert len(pcm) == len(voz), (len(pcm), len(voz))
@@ -301,7 +313,7 @@ def verificar(kernel, user, elf):
 
         assert t.llamar(t.fun(2)) == 1
         for _ in range(4): k = t.cien_ms(voz, 0)
-        t.llamar(t.fun(10))
+        t.llamar(t.fun(11))
         assert not t.so and t.luz[-1] == 1 and e.u32(0x81707A18 + 0x6C) == 0, "cancelar deja algo abierto"
         print("  cancelar en el medio: no queda nada abierto")
         assert not t.mal, t.mal[:5]

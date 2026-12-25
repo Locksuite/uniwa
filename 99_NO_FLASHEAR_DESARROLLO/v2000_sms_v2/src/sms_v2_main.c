@@ -364,7 +364,7 @@ uint32 sms_v2_hook_nv8_lock_list(MMISMS_STATE_T *st, uint32 is_lock) {
                     sim_done2(0u, 0u);
                     dirty |= 4u;
                 }
-            } else if (box == 3u) {
+            } else if (box == 3u || box == 4u) { /* la tabla de Stock (0x88b3d94c) manda los dos al mismo lugar */
                 cur->flag &= ~0x8000u;
                 if (sim_busy() == 0u) {
                     if (lock_bit) cur->flag |= 0x10000u; else cur->flag &= ~0x10000u;

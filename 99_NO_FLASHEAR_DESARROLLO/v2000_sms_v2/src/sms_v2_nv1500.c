@@ -66,23 +66,44 @@ void sms_v2_persist_save(void) {
     sdk_SCI_FREE(tmp, __FILE__, __LINE__);
 }
 
+/* Primer arranque sobre un telefono con Stock: ahi "bloqueado" es un byte por SMS (NV8) y la carpeta un
+ * uint32 por SMS (NV17), para 200. Pasarlos a un bit y a un nibble, para 1500, sin perder los que ya habia.
+ * Si no tienen forma de Stock (otra ROM, memoria dañada) se empieza de cero. v188: el lugar que ocupa ahora
+ * el puntero de ejecucion. */
+#define STOCK_ME_NUM 200u
+static void convertir_marcas(uint32 v188) {
+    uint32 *n17 = (uint32 *)MMISMS_RAM_NV17_ADDR;
+    uint8 *t = (uint8 *)sdk_SCI_ALLOCA(3u * STOCK_ME_NUM, __FILE__, __LINE__);
+    if (!t) { sdk_SCI_MEMCLR(n17, 756u); return; }
+    sdk_SCI_MEMCLR(t, 3u * STOCK_ME_NUM);
+    uint8 *carpeta = t, *nv8 = t + STOCK_ME_NUM, *bits = nv8 + STOCK_ME_NUM;
+    uint8 de_stock = 1u;
+    for (uint32 i = 0u; i < STOCK_ME_NUM; i++) {
+        uint32 v = (i == 188u) ? v188 : n17[i];
+        if (v > 7u) de_stock = 0u;
+        else carpeta[i] = (uint8)v;
+    }
+    sdk_SCI_MEMCLR(n17, 756u);
+    if (de_stock) {
+        for (uint16 i = 0u; i < STOCK_ME_NUM; i++) sms_v2_nv17_set_nibble(i, carpeta[i]);
+        if (sdk_MMINV_Read(NV_SMS_LOCK_ITEM_ID, nv8) == 0u) {
+            for (uint32 i = 0u; i < STOCK_ME_NUM; i++) if (nv8[i] == 1u) bits[i >> 3] |= (uint8)(1u << (i & 7u));
+        }
+    }
+    sdk_MMINV_Write(NV_SMS_LOCK_ITEM_ID, bits);
+    sdk_SCI_FREE(t, __FILE__, __LINE__);
+}
+
 /* Hooked right after stock boot loads NV_SMS[17] into 0x81AD05A0 (0x885e7d18) */
 void sms_v2_cold_boot_init(void) {
+    uint32 v188 = *(volatile uint32 *)SMSV2_RT_PTR_ADDR;
     /* 1. CRITICAL: clear stale runtime pointer loaded from flash bytes 752..755 */
     *(volatile uint32 *)SMSV2_RT_PTR_ADDR = 0u;
 
     /* 2. Validate persistent SMS V2 config in bytes 756..799 */
     SmsV2PersistNv *p = sms_v2_persist();
     if (p->magic != SMSV2_PERSIST_MAGIC || p->version != 1u || p->crc16 != persist_calc_crc(p)) {
-        /* First boot upgrading from stock 200-SMS uint32[200] format: clear NV17 & NV8 cleanly */
-        uint8 *nv17 = (uint8 *)MMISMS_RAM_NV17_ADDR;
-        sdk_SCI_MEMCLR(nv17, 756u);
-        uint8 *nv8 = (uint8 *)sdk_SCI_ALLOCA(200u, __FILE__, __LINE__);
-        if (nv8) {
-            sdk_SCI_MEMCLR(nv8, 200u);
-            sdk_MMINV_Write(NV_SMS_LOCK_ITEM_ID, nv8);
-            sdk_SCI_FREE(nv8, __FILE__, __LINE__);
-        }
+        convertir_marcas(v188);
         sms_v2_persist_init_defaults();
         sms_v2_persist_save();
     }

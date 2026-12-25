@@ -34,7 +34,7 @@ cd uniwa && git sparse-checkout set 99_NO_FLASHEAR_DESARROLLO/dictado/servidor
 cd 99_NO_FLASHEAR_DESARROLLO/dictado/servidor && sudo sh instalar.sh
 ```
 
-El instalador pone Docker, pregunta la IP y las claves de Groq y OpenAI (se pueden dejar vacías), arranca todo y al final muestra un texto que empieza con `DICTADO1`.
+(Cuando el PR ya esté mezclado, la segunda línea va sin `-b rom-mejorada-v3`.) El instalador pone Docker, pregunta la IP y las claves de Groq y OpenAI (se pueden dejar vacías), arranca todo y al final muestra un texto que empieza con `DICTADO1`.
 
 4. Mandar ese texto por SMS al V2000, tal cual. En el V2000: abrir ese mensaje, **Opciones**, **Activar dictado**, **Aceptar**. Después conviene borrarlo.
 
