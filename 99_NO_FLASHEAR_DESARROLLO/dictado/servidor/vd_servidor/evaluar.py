@@ -38,6 +38,21 @@ def leer_wav(p: Path) -> Audio:
         return Audio(x.mean(axis=1).astype(np.int16), w.getframerate())
 
 
+def leer_caso(w: Path) -> tuple[Audio, str] | None:
+    """El Bloc de notas guarda a veces en ANSI: probar las dos formas. Un archivo malo se saltea con un aviso."""
+    try:
+        crudo = w.with_suffix(".txt").read_bytes()
+        try:
+            dicho = crudo.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            dicho = crudo.decode("cp1252", "replace")
+        a = leer_wav(w)
+        return Audio(a.a_16k(), 16000), dicho
+    except (OSError, ValueError, EOFError, wave.Error) as e:
+        print(f"{w.name}: lo salteo ({e})", file=sys.stderr)
+        return None
+
+
 async def _pedir(m, a: Audio, cfg) -> tuple[str, float]:
     """(texto, segundos). Un "limite alcanzado" no es un error del motor: esperar lo que pide y seguir."""
     for intento in range(4):
@@ -56,8 +71,7 @@ async def _pedir(m, a: Audio, cfg) -> tuple[str, float]:
 
 async def evaluar(ruta_cfg: Path, carpeta: Path) -> int:
     cfg, cadena = leer(ruta_cfg)
-    casos = [(w, w.with_suffix(".txt").read_text(encoding="utf-8")) for w in sorted(carpeta.glob("*.wav"))
-             if w.with_suffix(".txt").exists()]
+    casos = [c for w in sorted(carpeta.glob("*.wav")) if w.with_suffix(".txt").exists() and (c := leer_caso(w))]
     if not casos:
         print("No encontre pares audio.wav + audio.txt")
         return 2
@@ -68,9 +82,9 @@ async def evaluar(ruta_cfg: Path, carpeta: Path) -> int:
         corte = ""
         try:
             await m.iniciar()
-            for w, dicho in casos:
-                a = leer_wav(w)
-                crudo, t = await _pedir(m, Audio(a.a_16k(), 16000), cfg)
+            for a, dicho in casos:
+                crudo, t = await _pedir(m, a, cfg)
+                cadena.gasto.sumar(m, a)
                 seg.append(t)
                 ref = palabras(dicho)
                 mal += errores(ref, palabras(limpiar(crudo))); total += len(ref)

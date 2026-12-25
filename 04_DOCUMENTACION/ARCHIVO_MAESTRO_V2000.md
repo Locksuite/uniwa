@@ -1051,6 +1051,9 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
   - Los datos de SMS largo del nodo están en `+0` (referencia), `+2` (total) y `+3` (parte), no en `+0x5a`. Stock encadena de a 6 partes. Si falta una, se avisa en el lugar.
   - Reintentar usaba una opción de Stock que reenvía otro texto. Los borradores se perdían al apagar: ahora van en NV `0xC9E4..0xC9F5`.
   - El primer arranque borraba las marcas de "bloqueado" y de carpeta de los 200 SMS de Stock: ahora las convierte.
+  - **Enviados y fallidos estaban al revés** en `v2000_sdk.h` desde la primera V2: en la lista de Stock el estado 5 es enviado y el 6 es fallido (tabla `0x88b3c4b6`). Un fallido se mostraba como enviado, y al revés. `lista_real.py` lo prueba contra el código nativo.
+  - Stock reintenta un envío 3 veces por su cuenta (`0x81ad224c`, `op[1]` = lo que queda): recién cuando no queda ninguna se avisa que falló. Un SMS entrante con la hora atrasada se pasaba por alto: ahora el nuevo se busca comparando con los que ya estaban, no por fecha.
+  - Los informes de entrega se guardan con estado NV 8 (leído) y 9 (sin leer), no con 1 y 2 de los recibidos.
   - `sci_gethostbyname_ext` (`0x8832f2bc`) congela el teléfono hasta 10 s: se usa la consulta de una vuelta `0x882de9a0`. La función de la luz es `0x88aaaa5e`; `0x88aa9fde` solo llama a dos funciones vacías.
 - **Documentación**: `0x8832FC56`, `0x88BA6497`, `0x8802988C` y `0x88029264` figuraban como funciones y son **cadenas de texto**. Llamarlas cuelga el teléfono. Están en `forbidden_apis`.
 
@@ -1067,10 +1070,10 @@ El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor pr
 ### 26.4 Verificación hecha
 | Prueba | Qué corre de verdad | Resultado |
 |---|---|---|
-| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado que copia los límites del Stock, 1.500 SMS | @SIM@ |
-| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; Mensajes completo contra el servidor; el instalador | @DIC@ |
+| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado que copia los límites del Stock, 1.500 SMS | 14.240 comprobaciones y 24 recorridos al azar de 2.500 pasos, 0 fallas |
+| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; Mensajes completo contra el servidor; el instalador | 101 pruebas, 0 fallas |
 | `dictado/verificacion/firmware_e2e.py` | **El payload ARM del `.pac`, el servicio de audio y el driver de grabación nativos y el pedido de datos nativo**, en Unicorn, contra el servidor real | 2 dictados seguidos y una cancelación: 40.000 muestras de 40.000 a 16 kHz, 0 accesos desalineados |
-| `dictado/verificacion/lista_real.py` | **Marcar leído y borrar, compilados para el chip, contra la lista de SMS nativa** (crear, insertar, sacar y mover son código de Stock) | Hasta 1.350 SMS: enlaces, contadores, lugares libres y pedidos al módem exactos; nunca más de 40 confirmaciones juntas |
+| `dictado/verificacion/lista_real.py` | **Marcar leído y borrar, compilados para el chip, contra la lista de SMS nativa** (crear, insertar, sacar y mover son código de Stock) | Hasta 1.350 SMS: enlaces, contadores, lugares libres y pedidos al módem exactos; nunca más de 42 confirmaciones juntas. También enviados y fallidos, informes de entrega, reintentos de Stock y SMS con hora atrasada |
 | `verify_emulation_v2.py`, `check_v2000.py` | ABI, pantallas, parches, invariantes del repo | PASAN |
 | Contenido del `.pac` | Comparado con el Stock V05 | Solo cambian `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; los otros 25 componentes son idénticos |
 

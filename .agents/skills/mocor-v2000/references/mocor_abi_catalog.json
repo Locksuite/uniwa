@@ -1018,7 +1018,7 @@
       "name": "MMISMS_UnlinkOrder",
       "signature": "uint32 MMISMS_UnlinkOrder(MMISMS_STATE_T *st)",
       "category": "sms_mmi",
-      "notes": "corregida 2026-12-25: recibe un NODO, no un rec_id. Elige la sublista por el estado del flag, limpia el nodo y lo devuelve al pool. Probada en Unicorn (lista_real.py)"
+      "notes": "corregida 2026-12-25: recibe un NODO, no un rec_id. Elige la sublista por el estado del flag, limpia el nodo y lo devuelve al pool. Estados (tabla 0x88b3c4b6): 1 y 3 sin leer, 2 y 4 leidos, 5 ENVIADO, 6 FALLIDO, 7 borrador; hasta la V2 figuraban al reves 5 y 6. Probada en Unicorn (lista_real.py)"
     },
     {
       "addr": "0x88b7241c",

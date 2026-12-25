@@ -320,6 +320,34 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await dictar(voz_falsa(0.6), s.puerto))["texto"], BIEN)
                 d = await ver(s)
                 self.assertEqual((d["estado"], d["avisos"]), ("degradado", ["groq: 401"]), "clave mala")
+            l = MotorLocal("local", "falso", opciones={"texto": BIEN})
+            async with Arnes(http(f, "groq", usd_por_hora=1, presupuesto_usd_mes=1), l) as s:
+                await listo(l)
+                s.cadena.gasto.usd["groq"] = 2.0; s.cadena.gasto.mes = time.strftime("%Y-%m")
+                d = await ver(s)
+                self.assertEqual((d["estado"], d["avisos"]), ("degradado", ["groq: llego al tope de gasto del mes"]))
+
+    async def test_vigilar_no_muere_si_no_puede_lanzar_el_proceso(self):
+        l = MotorLocal("local", "falso", opciones={"texto": BIEN})
+        real, veces = asyncio.create_subprocess_exec, []
+
+        async def falla(*a, **k):
+            veces.append(1)
+            if len(veces) == 1:
+                raise BlockingIOError("sin procesos libres")
+            return await real(*a, **k)
+        dormir = asyncio.sleep
+        with unittest.mock.patch("vd_servidor.motores.asyncio.create_subprocess_exec", falla), \
+                unittest.mock.patch("vd_servidor.motores.asyncio.sleep", lambda s: dormir(min(s, 0.02))):
+            t = asyncio.create_task(l.vigilar())
+            for _ in range(150):
+                if l.listo:
+                    break
+                await dormir(0.02)
+        self.assertTrue(l.listo)
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        await l.cerrar()
 
     async def test_un_pedido_que_ya_no_espera_nadie_no_ocupa_al_modelo(self):
         l = MotorLocal("local", "falso", opciones={"texto": BIEN, "tarda": 0.3})
@@ -381,6 +409,13 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
             with contextlib.redirect_stdout(sal), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(await evaluar.evaluar(d / "c.toml", d), 0)
             self.assertRegex(sal.getvalue(), r"nube +error +0\.0 %")
+            (d / "2.txt").write_bytes("Llegás a las 8, yo salgo ahora".encode("cp1252"))     # Bloc de notas en ANSI
+            (d / "1.wav").write_bytes(b"RIFF roto")
+            sal = io.StringIO()
+            with contextlib.redirect_stdout(sal), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(await evaluar.evaluar(d / "c.toml", d), 0)
+            self.assertRegex(sal.getvalue(), r"2 audios[\s\S]*nube +error +0\.0 %")
+            self.assertIn("1.wav: lo salteo", err.getvalue())
             self.assertEqual(len(pcm_de(f.pedidos[0]["wav"])), 9600, "llego a 16 kHz")
 
     async def test_no_se_registra_ni_texto_ni_audio(self):
@@ -414,6 +449,16 @@ class Abuso(unittest.IsolatedAsyncioTestCase):
             r2, w = await asyncio.open_connection("127.0.0.1", s.puerto)
             self.assertEqual(await asyncio.wait_for(r2.read(), 1), b"")
             w.close()
+
+    async def test_el_que_se_paso_del_limite_no_echa_a_otro(self):
+        async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f), conexiones_max=3, conexiones_por_ip=3) as s:
+            cs = [await asyncio.open_connection("127.0.0.1", s.puerto) for _ in range(9)]
+            await asyncio.sleep(0.05)
+            for r, _ in cs[:3]:
+                self.assertFalse(r.at_eof(), "las tres primeras siguen")
+            self.assertEqual((s.abiertas, s.cuenta["rechazadas"]), (3, 6))
+            for _, w in cs:
+                w.close()
 
     async def test_conexiones_mudas_no_dejan_afuera_al_telefono(self):
         async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f), conexiones_max=6, conexiones_por_ip=1000) as s:

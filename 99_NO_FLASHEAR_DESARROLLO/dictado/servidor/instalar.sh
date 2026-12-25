@@ -3,14 +3,16 @@
 #   sudo sh instalar.sh                                    primer servidor: pregunta la IP y las claves
 #   sudo sh instalar.sh --direccion IP1:7411,IP2:7411      primero de dos: el SMS ya lleva las dos direcciones
 #   sudo sh instalar.sh --sms "DICTADO1 ..."               el segundo, con el SMS que mostro el primero
-# Se puede correr de nuevo sin miedo: no pisa config.toml, .env ni los telefonos ya cargados.
+#   sudo sh instalar.sh --nueva-clave [--direccion ...]    borra los telefonos cargados y hace un SMS nuevo
+# Se puede correr de nuevo sin miedo: no pisa config.toml ni .env, y sin opciones tampoco toca los telefonos.
 set -eu
 cd "$(dirname "$0")"
-DIRECCION="" SMS=""
+DIRECCION="" SMS="" NUEVA=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --direccion) DIRECCION="${2:?falta la direccion}"; shift 2 ;;
         --sms) SMS="${2:?falta el SMS, entre comillas}"; shift 2 ;;
+        --nueva-clave) NUEVA=1; shift ;;
         *) echo "No conozco la opcion $1" >&2; exit 2 ;;
     esac
 done
@@ -18,7 +20,10 @@ done
 
 echo "== 1 de 5: Docker"
 if ! docker compose version >/dev/null 2>&1; then
-    apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io docker-compose-v2
+    export DEBIAN_FRONTEND=noninteractive        # en un servidor recien creado apt suele estar ocupado: esperarlo
+    apt-get -o DPkg::Lock::Timeout=300 update -q || { sleep 20; apt-get -o DPkg::Lock::Timeout=300 update -q; }
+    apt-get -o DPkg::Lock::Timeout=300 install -y -q docker.io docker-compose-v2
+    docker compose version >/dev/null || { echo "No pude instalar Docker. Hace falta Ubuntu 24.04." >&2; exit 1; }
 fi
 
 echo "== 2 de 5: configuracion"
@@ -43,10 +48,19 @@ docker compose build -q
 
 echo "== 4 de 5: el telefono"
 TEXTO=""
+mostrar() {
+    echo
+    echo "Mandale este SMS al V2000, tal cual. Alla: abrir el mensaje, Opciones, Activar dictado, Aceptar."
+    echo "Es la llave de tu servidor: no lo compartas."
+    echo
+    echo "$TEXTO"
+    echo
+}
+[ -z "$NUEVA" ] || docker compose run --rm -T --entrypoint rm dictado -f /datos/telefonos.json
 if [ -n "$SMS" ]; then
     docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre V2000 --sms "$SMS"
-elif docker compose run --rm -T --entrypoint test dictado -s /datos/telefonos.json; then
-    echo "Ya habia un telefono cargado: lo dejo como esta."
+elif [ -z "$DIRECCION" ] && docker compose run --rm -T --entrypoint test dictado -s /datos/telefonos.json; then
+    echo "Ya habia un telefono cargado: lo dejo como esta. Si perdiste el SMS: sudo sh instalar.sh --nueva-clave"
 else
     if [ -z "$DIRECCION" ]; then
         ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -59,7 +73,8 @@ else
         [ -n "$ip" ] || { echo "No se cual es la IP publica. Corre: sudo sh instalar.sh --direccion LA_IP:7411" >&2; exit 2; }
         DIRECCION="$ip:7411"
     fi
-    TEXTO=$(docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre V2000 --direccion "$DIRECCION")
+    TEXTO=$(docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre V2000 --direccion "$DIRECCION" 2>/dev/null) || { echo "La direccion va como IP:7411, o dos separadas por coma: $DIRECCION" >&2; exit 2; }
+    mostrar      # ya: si se corta la conexion mientras baja el modelo, el SMS no se pierde
 fi
 
 echo "== 5 de 5: arrancar"
@@ -84,10 +99,5 @@ done
 echo
 echo "Estado: ${s:-no contesta}"
 [ "$s" = bien ] || echo "Para ver que pasa: sudo docker compose logs --tail 50"
-if [ -n "$TEXTO" ]; then
-    echo
-    echo "Mandale este SMS al V2000, tal cual. Alla: abrir el mensaje, Opciones, Activar dictado, Aceptar."
-    echo "Es la llave de tu servidor: no lo compartas."
-    echo
-    echo "$TEXTO"
-fi
+[ -z "$TEXTO" ] || mostrar
+grep -q '^presupuesto_usd_mes = 0' config.toml && echo "OJO: en config.toml hay un motor sin tope de gasto (presupuesto_usd_mes = 0)." || true

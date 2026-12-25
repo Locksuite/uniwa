@@ -4,23 +4,24 @@ import re
 import unicodedata
 
 # Frases que Whisper inventa con silencio o ruido (vienen de subtitulos de su entrenamiento).
-# SIEMPRE: solo lo que lleva la firma de amara.org, que nadie dicta. Se borra aunque aparezca pegado a texto bueno.
+# SIEMPRE: nadie dicta esto en un SMS. Se borra tambien pegado al final de un texto bueno.
 _SIEMPRE = [
     r"subt[ií]tulos?\b[^.!?\n]{0,80}\bamara\.org[.!?]?",
     r"(?:www\.)?amara\.org",
 ]
-# TODO EL TEXTO es una de estas: se descarta. Adentro de un mensaje mas largo puede ser cierto y se deja.
+# Despedidas de videos: se borran si son todo el texto o la ultima oracion.
+_FINALES = re.compile(
+    r"(?:^|(?<=[.!?\n])|(?<=[.!?]\s))\s*¡?\s*(?:(?:muchas\s+)?gracias\s+por\s+ver\s+(?:el|este|mi|mis|los)\s+v[ií]deos?"
+    r"|(?:no\s+(?:te\s+)?olvid(?:es|en)\s+(?:de\s+)?)?suscr[ií]b(?:ete|anse|ansen|irte|irse)\s+(?:al|a\s+(?:mi|nuestro|este))\s+canal"
+    r"|nos\s+vemos\s+en\s+(?:el|un)\s+pr[oó]ximo\s+v[ií]deo|thanks?\s+(?:you\s+)?for\s+watching)\s*[.!]*\s*$", re.I)
+# DUDOSAS si son todo el texto: pueden ser ciertas. Se pide otra opinion, y valen si nadie dice algo mejor y hubo voz.
 _ENTERAS = [
     r"subt[ií]tulos?\s+(?:realizados?|creados?|hechos?|por|de|en)\b.{0,60}(?:comunidad|zeoranger|aitor).{0,40}",
     r"m[aá]s informaci[oó]n\s+(?:en\s+)?www\.\S+",
     r"subtitles?\s+by\b.{0,60}",
 ]
-# SOLO SI ES TODO EL TEXTO y duro mucho menos de lo que se tarda en decirlo.
-_SOLAS = {
-    "gracias por ver el video", "gracias por ver", "gracias por ver el vídeo", "muchas gracias por ver el video",
-    "suscribete", "suscribete al canal", "no olvides suscribirte", "gracias por su atencion", "hasta la proxima",
-    "nos vemos en el proximo video", "musica", "aplausos", "thank you", "thanks for watching",
-}
+_SOLAS = {"gracias por su atencion", "hasta la proxima", "musica", "aplausos", "thank you", "gracias por ver",
+          "suscribete", "no olvides suscribirte"}
 _RE_SIEMPRE = [re.compile(p, re.I) for p in _SIEMPRE]
 _RE_ENTERAS = [re.compile(p, re.I) for p in _ENTERAS]
 _RE_MARCAS = re.compile(r"[\[(*♪][^\])*♪]{0,40}[\])*♪]")
@@ -62,6 +63,9 @@ def limpiar(t: str, maximo: int = 2600) -> str:
     t = re.sub(r" *\n+ *", "\n", t)
     t = re.sub(r"\s+([,.;:!?])", r"\1", t)
     t = re.sub(r"^[-\s]+(?!\d)|^\s+|[-\s]+$", "", t)      # guion de dialogo; "-5 grados" queda como esta
+    for _ in range(3):                                      # suelen venir varias juntas
+        k = max(0, len(t) - 120)                            # solo la cola: en un texto roto y enorme tardaria minutos
+        t = (t[:k] + _FINALES.sub("", t[k:])).rstrip()
     if len(t) > maximo:
         corte = t.rfind(" ", 0, maximo - 3)
         t = t[:corte if corte > maximo // 2 else maximo - 3].rstrip() + "..."
@@ -78,12 +82,14 @@ def _bucle(palabras: list[str]) -> bool:
     for g in range(1, 9):
         for i in range(0, n - g * 5 + 1):
             base = palabras[i:i + g]
+            if g > 1 and len(set(base)) == 1:
+                continue                             # es una sola palabra: ya la miro g = 1
             if all(x.isdigit() or x in _NUMEROS for x in base):
                 veces = 25
             elif g == 1:
-                veces = 15 if len(base[0]) <= 3 else 7
+                veces = 15 if len(base[0]) <= 3 else 9
             else:
-                veces = 5
+                veces = 6 if g <= 2 else 5
             if i + g * veces <= n and all(palabras[i + k * g:i + (k + 1) * g] == base for k in range(1, veces)):
                 return True
     return False
@@ -105,7 +111,20 @@ def _otro_alfabeto(t: str) -> bool:
     return len(letras) >= 3 and sum(ord(c) > 0x24F for c in letras) * 3 > len(letras)
 
 
-POCO = "muy poco texto para tanta voz"      # puede ser cierto (ruido de fondo): sirve si nadie dice algo mejor
+# Motivos que pueden equivocarse: ese texto se guarda por si ningun motor da uno mejor.
+POCO = "muy poco texto para tanta voz"
+REPITE = "repeticion"
+FRASE = "frase tipica de invento"
+CON_RESPALDO = {POCO, REPITE, FRASE}
+
+
+def igual(a: str, b: str) -> bool:
+    return _plano(a) == _plano(b)
+
+
+def cuadra(t: str, voz: float) -> bool:
+    """El largo del texto es el que se dice en ese tiempo (entre 4 y 28 letras por segundo)."""
+    return 4 * voz <= len(t) + 4 and len(t) <= 28 * max(voz, 0.5)
 
 
 def motivo_rechazo(crudo: str, segundos: float, voz: float, pista: str = "") -> str | None:
@@ -116,19 +135,17 @@ def motivo_rechazo(crudo: str, segundos: float, voz: float, pista: str = "") -> 
     if not limpio or not re.search(r"\w", limpio):
         return "vacio"
     p = _plano(limpio)
-    if p in _SOLAS and voz < 0.05 * len(p):          # hablando rapido son unas 18 letras por segundo
-        return "frase inventada"
-    if any(r.fullmatch(limpio) for r in _RE_ENTERAS):
-        return "frase inventada"
+    if p in _SOLAS or any(r.fullmatch(limpio) for r in _RE_ENTERAS):
+        return FRASE
     if _otro_alfabeto(limpio):
         return "otro idioma"
     pal = p.split()
-    if _bucle(pal):
-        return "repeticion"
     if _repite_pista(pal, pista):
         return "repite la pista"
     if len(limpio) > 40 and len(limpio) > 32 * max(segundos, 0.5):
         return "demasiado texto para ese audio"
+    if _bucle(pal):
+        return REPITE
     if voz >= 6 and len(p) < 1.5 * voz:
         return POCO
     return None

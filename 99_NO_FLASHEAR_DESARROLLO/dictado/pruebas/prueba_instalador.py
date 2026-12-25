@@ -79,6 +79,8 @@ class Instalador(unittest.TestCase):
         r = self.correr(a, "--direccion", "203.0.113.7:7411,203.0.113.8:7411")
         self.assertEqual(r.returncode, 0, r.stderr)
         sms = r.stdout.strip().splitlines()[-1]
+        self.assertEqual(r.stdout.count(sms), 2, "se muestra apenas existe, y otra vez al final")
+        self.assertLess(r.stdout.index(sms), r.stdout.index("5 de 5"))
         self.assertTrue(sms.startswith("DICTADO1 203.0.113.7:7411,203.0.113.8:7411 "), r.stdout)
         self.assertIn("groq: falta la variable GROQ_API_KEY", r.stdout)
         self.assertEqual(((a / ".env").stat().st_mode & 0o777, (a / ".env").read_text()), (0o600, "GROQ_API_KEY=\nOPENAI_API_KEY=\n"))
@@ -88,15 +90,25 @@ class Instalador(unittest.TestCase):
         ta, tb = (json.loads((self.t / f"{n}_datos" / "telefonos.json").read_text())["telefonos"] for n in "ab")
         self.assertEqual((ta, len(ta)), (tb, 1))
         (a / ".env").write_text("GROQ_API_KEY=ya\nOPENAI_API_KEY=\n")
-        r = self.correr(a, "--direccion", "198.51.100.1:7411")      # de nuevo: no cambia la clave ni el .env
+        r = self.correr(a)                                          # de nuevo: no cambia la clave ni el .env
         self.assertIn("Ya habia un telefono", r.stdout)
         self.assertIn("Estado: bien", r.stdout)
-        self.assertEqual(json.loads((self.t / "a_datos" / "telefonos.json").read_text())["telefonos"], ta)
+        tel = lambda n: json.loads((self.t / f"{n}_datos" / "telefonos.json").read_text())["telefonos"]
+        self.assertEqual(tel("a"), ta)
         self.assertIn("ya", (a / ".env").read_text())
+        r = self.correr(a, "--direccion", "203.0.113.7:7411,203.0.113.9:7411")   # paso de uno a dos servidores
+        self.assertIn("DICTADO1 203.0.113.7:7411,203.0.113.9:7411 ", r.stdout)
+        self.assertEqual(len(tel("a")), 2, "el telefono de antes sigue andando")
+        for d, op in ((a, ("--nueva-clave", "--direccion", "203.0.113.7:7411,203.0.113.8:7411")), (b, None)):   # se filtro el SMS
+            r = self.correr(d, *(op or ("--nueva-clave", "--sms", nuevo)))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            nuevo = nuevo if op is None else r.stdout[r.stdout.index("DICTADO1"):].splitlines()[0]
+        self.assertEqual((tel("a"), len(tel("a"))), (tel("b"), 1))
+        self.assertNotEqual(tel("a"), ta)
 
     def test_errores_que_se_entienden(self):
         d = self.servidor("c")
-        for args, msj in ((("--sms", "DICTADO1 a:1 XX"), "no es el SMS completo"), (("--direccion", "http://x"), "servidor:puerto"),
+        for args, msj in ((("--sms", "DICTADO1 a:1 XX"), "no es el SMS completo"), (("--direccion", "http://x"), "IP:7411"),
                           (("--que",), "No conozco")):
             r = self.correr(d, *args)
             self.assertNotEqual(r.returncode, 0, args)

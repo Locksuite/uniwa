@@ -72,6 +72,7 @@ typedef struct {
     volatile uint8 pdp_mal;     /* el ultimo intento fallo o se corto */
     uint8    sim, sims_mal;
     uint8    con, ep, luz, intentos;
+    uint8    sim_mal;       /* fallas seguidas con esta SIM: a las 3 se prueba la otra */
     uint32   t_vida;            /* ultimo avance del servidor que ya se le conto a la pantalla */
     volatile uint32 netid;
     uint32   turno;             /* distingue los avisos de una sesion vieja */
@@ -280,15 +281,17 @@ static void pdp_paso(VoiceRed *r, uint32 t) {
     if (r->pdp == PDP_PIDE) {
         if ((int32)(t - r->t_pdp) < 40000) return;
         r->pdp_mal = 1u;
+        r->sim_mal = 2u;        /* 40 s sin respuesta ya es bastante */
     }
-    if (r->pdp_mal) { /* esperar un poco y probar con la otra SIM, si esta */
+    if (r->pdp_mal) { /* esperar un poco. La otra SIM puede cobrar los datos: solo si esta falla tres veces */
         pdp_soltar(r);          /* que MMIPDP no guarde el pedido viejo */
         r->pdp_mal = 0u;
         r->intentos = 0u;
         if (r->con != CON_NADA) r->con = CON_MAL;
         if (r->sims_mal < 5u) r->sims_mal++;
         r->t_pdp_prox = t + 1000u * r->sims_mal;
-        if (sdk_IsSimOk(r->sim ^ 1u)) r->sim ^= 1u;
+        if (r->sim_mal < 3u) r->sim_mal++;
+        if (r->sim_mal >= 3u && sdk_IsSimOk(r->sim ^ 1u)) { r->sim ^= 1u; r->sim_mal = 0u; }
         return;
     }
     if ((int32)(t - r->t_pdp_prox) >= 0) {
@@ -516,6 +519,7 @@ static void b_tick(void) {
     if (vd_online(&r->c)) {
         if ((int32)(t - r->c.t_rx) < 8000) r->t_online = t;
         r->intentos = 0u;
+        r->sim_mal = 0u;
         sms_v2_rt()->voice_sim = r->sim; /* esta SIM tiene datos: empezar por ella la proxima vez */
     }
     /* Mientras se habla, y mientras se espera un texto que esta por llegar. Sin señal o con un error en
@@ -578,6 +582,7 @@ static uint8 b_retry(void) {
     VoiceRed *r = red();
     if (!r || !vd_retry(&r->c)) return 0u;
     r->sims_mal = 0u;
+    r->sim_mal = 0u;
     r->t_online = sdk_GetTickMs();
     if (r->pdp == PDP_NO) r->t_pdp_prox = r->t_online;
     return 1u;

@@ -147,6 +147,8 @@ typedef struct {
 #define MN_SMS_MO_SR_NOT_RECV   5u
 #define MN_SMS_MO_SR_NOT_STORE  6u
 #define MN_SMS_MO_SR_STORE      7u
+#define MN_SMS_SR_READED        8u  /* informe de entrega; Stock guarda 8 en 0x883d084e y 0x88b5c634 */
+#define MN_SMS_SR_TO_BE_READ    9u
 
 /* MMISMS_MO_MT_TYPE_E in MMISMS_STATE_T.flags bits [6:3] */
 #define MMISMS_MT_NOT_READ      1u

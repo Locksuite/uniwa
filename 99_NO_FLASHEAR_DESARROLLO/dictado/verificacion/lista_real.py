@@ -167,6 +167,7 @@ class Bandeja:
         tocados = {k for k, v in antes.items() if (not num or v[0] == num) and (borrar or v[1] == NO_LEIDO)}
         assert {p[2] for p in self.pedidos} == tocados, f"{fn}: pidio cambiar {len(self.pedidos)} en vez de {len(tocados)}"
         assert len(self.pedidos) == len(tocados) and all(p[0] == self.modelo[p[2]][2] and p[1] == 1 for p in self.pedidos), "SIM o memoria equivocada"
+        assert {p[3] for p in self.pedidos} <= ({0} if borrar else {1}), "estado NV equivocado"
         for k in tocados:
             if borrar:
                 del self.modelo[k]; self.recs.append(k); self.t.nv.pop(0xC380 + k)
@@ -188,6 +189,7 @@ class Bandeja:
         self.t.llamar(self.sim["sms_v2_mark_thread_unread"] | 1, self.clave(num))
         self.terminar()
         assert {p[2] for p in self.pedidos} == antes and len(self.pedidos) == len(antes), "no leida: no pidio cambiar todas las partes"
+        assert {p[3] for p in self.pedidos} <= {2}, "estado NV equivocado"
         for k in antes:
             self.modelo[k][1] = NO_LEIDO
         self.revisar("no leida")
@@ -225,6 +227,21 @@ class Bandeja:
         assert vistos == [rec], (vistos, rec)
         self.revisar("hora vieja")
 
+    def informes(self):
+        """Un informe de entrega leido se guarda con el estado de los informes (8), no con el de los SMS (1)."""
+        num, rec = "1155553333", self.recs.pop()
+        self.t.llamar(0x88B3C92D, self.nodo(31000, num, 3, 0, rec, 1, 1, 1482000000))
+        self.t.llamar(self.sim["sms_v2_rebuild_threads"] | 1)
+        for fn, st, estado in (("sms_v2_mark_thread_read", 8, 4), ("sms_v2_delete_thread", 0, None)):
+            self.pedidos = []
+            self.t.llamar(self.sim[fn] | 1, self.clave(num))
+            self.terminar()
+            assert [p[1:] for p in self.pedidos] == [(1, rec, st)], (fn, self.pedidos)
+            hay = [f >> 3 & 15 for cab in (0xC8, 0xCC) for m in self.lista(ORD + cab) for r, f, _ in m if r == rec]
+            assert hay == ([estado] if estado else []), (fn, hay)
+        self.recs.append(rec); self.t.nv.pop(0xC380 + rec)
+        self.revisar("informe de entrega")
+
     def reintentos(self):
         """Falla pasajera: Stock insiste 3 veces solo. Recien la cuarta es un fallido."""
         e, log = self.e, []
@@ -245,8 +262,8 @@ def main():
     semilla, n = (int(x) for x in (sys.argv[4:] + ["1", "400"][len(sys.argv) - 4:]))
     b = Bandeja(del_pac(pac, "EXEC_KERNEL_IMAGE.bin"), user.read_bytes(), elf.read_bytes(), semilla, n)
     print(f"  {len(b.modelo)} SMS en la lista real")
-    b.estados(); b.hora_vieja(); b.reintentos()
-    print("  enviados, fallidos, SMS con hora vieja y reintentos de Stock: bien")
+    b.estados(); b.hora_vieja(); b.informes(); b.reintentos()
+    print("  enviados, fallidos, SMS con hora vieja, informes de entrega y reintentos de Stock: bien")
     for vuelta in range(6):
         nums = sorted({v[0] for v in b.modelo.values()})
         if len(nums) < 3:

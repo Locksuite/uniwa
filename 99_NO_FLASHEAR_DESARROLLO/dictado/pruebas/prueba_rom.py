@@ -93,7 +93,7 @@ class Rom(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(malos, "\n" + "\n".join(malos))
 
     async def test_de_punta_a_punta(self):
-        await self.grupo("normal", dict(prueba="normal", dire="127.0.0.1"), "en_el_acto", "red_lenta", "otra_sim", "llamada", "traba", "insistir")
+        await self.grupo("normal", dict(prueba="normal", dire="127.0.0.1"), "en_el_acto", "red_lenta", "otra_sim", "sim_con_un_rechazo", "llamada", "traba", "insistir")
 
     async def test_dos_minutos(self):
         await self.grupo("largo", texto=LARGO)

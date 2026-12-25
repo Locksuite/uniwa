@@ -63,6 +63,7 @@ class Servidor:
         self.por_device: dict[bytes, deque] = {}
         self.abiertas = 0
         self.sin_clave: dict[asyncio.StreamWriter, float] = {}      # conexiones que todavia no probaron la clave
+        self.echadas: set[asyncio.StreamWriter] = set()
         self.pulso = time.monotonic()
         self.t0 = time.time()
         self.cuenta = {"ok": 0, "sin_voz": 0, "fallidos": 0, "rechazadas": 0}
@@ -189,19 +190,17 @@ class Servidor:
     # ------------------------------------------------------------ conexiones
     async def _conexion(self, lee: asyncio.StreamReader, esc: asyncio.StreamWriter) -> None:
         ip = (esc.get_extra_info("peername") or ("?",))[0]
-        if self.abiertas >= self.cfg.conexiones_max and self.sin_clave:
-            # Lleno: un telefono de verdad prueba su clave en el primer ida y vuelta. Afuera la mas vieja que no lo hizo.
+        lleno = self.abiertas >= self.cfg.conexiones_max
+        if (lleno and not self.sin_clave) or not self.limite.entra(ip):
+            self.cuenta["rechazadas"] += 1
+            esc.close()
+            return
+        if lleno:
+            # Un telefono de verdad prueba su clave en el primer ida y vuelta. Afuera la mas vieja que no lo hizo.
             viejo = min(self.sin_clave, key=self.sin_clave.get)
             del self.sin_clave[viejo]
+            self.echadas.add(viejo)
             viejo.transport.abort()
-        elif self.abiertas >= self.cfg.conexiones_max:
-            self.cuenta["rechazadas"] += 1
-            esc.close()
-            return
-        if not self.limite.entra(ip):
-            self.cuenta["rechazadas"] += 1
-            esc.close()
-            return
         self.abiertas += 1
         self.sin_clave[esc] = time.monotonic()
         s = esc.get_extra_info("socket")
@@ -230,7 +229,7 @@ class Servidor:
                     avisos.add(t)
                     t.add_done_callback(avisos.discard)
         except Corte as e:
-            if e.culpa:
+            if e.culpa and esc not in self.echadas:
                 self.limite.mala(ip)
             log.info("conexion cortada: %s", e)
         except (asyncio.TimeoutError, OSError):
@@ -242,6 +241,7 @@ class Servidor:
                 t.cancel()
             self.abiertas -= 1
             self.sin_clave.pop(esc, None)
+            self.echadas.discard(esc)
             self.limite.sale(ip)
             esc.close()
 
@@ -268,6 +268,9 @@ class Servidor:
                "ultimo_error": m.ultimo_error, **({"listo": m.listo, "reinicios": m.reinicios} if m.piso else {}),
                "usd_mes": round(self.cadena.gasto.usd.get(m.nombre, 0.0), 4)} for m in self.cadena.motores]
         ms += [{"nombre": n, "local": False, "estado": "sin usar", "ultimo_error": e} for n, e in self.cadena.faltan.items()]
+        for m, x in zip(self.cadena.motores, ms):
+            if not self.cadena.gasto.alcanza(m):
+                x["estado"], x["ultimo_error"] = "sin presupuesto", "llego al tope de gasto del mes"
         sirven = [m for m in ms if (m.get("listo") if m["local"] else m["estado"] in ("cerrado", "a_prueba"))]
         avisos = [f"{m['nombre']}: {m['ultimo_error'] or m['estado']}" for m in ms
                   if (not m.get("listo") if m["local"] else m["estado"] != "cerrado")]

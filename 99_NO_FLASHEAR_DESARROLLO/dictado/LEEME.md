@@ -34,7 +34,7 @@ cd uniwa && git sparse-checkout set 99_NO_FLASHEAR_DESARROLLO/dictado/servidor
 cd 99_NO_FLASHEAR_DESARROLLO/dictado/servidor && sudo sh instalar.sh
 ```
 
-(Cuando el PR ya esté mezclado, la segunda línea va sin `-b rom-mejorada-v3`.) El instalador pone Docker, pregunta la IP y las claves de Groq y OpenAI (se pueden dejar vacías), arranca todo y al final muestra un texto que empieza con `DICTADO1`.
+(Cuando el PR ya esté mezclado, la segunda línea va sin `-b rom-mejorada-v3`.) El instalador pone Docker, pregunta la IP y las claves de Groq y OpenAI (se pueden dejar vacías), arranca todo y muestra un texto que empieza con `DICTADO1`. La primera vez el modelo local tarda en bajar: si se corta la conexión, no pasa nada, el servidor sigue solo.
 
 4. Mandar ese texto por SMS al V2000, tal cual. En el V2000: abrir ese mensaje, **Opciones**, **Activar dictado**, **Aceptar**. Después conviene borrarlo.
 
@@ -52,7 +52,7 @@ Y en el segundo, con el SMS que mostró el primero, entre comillas:
 sudo sh instalar.sh --sms "DICTADO1 IP_DEL_PRIMERO:7411,IP_DEL_SEGUNDO:7411 CLAVE"
 ```
 
-Al teléfono va un solo SMS: ese mismo.
+Al teléfono va un solo SMS: ese mismo. Si ya habías instalado uno solo, corré los mismos dos comandos: el SMS nuevo reemplaza al anterior en el teléfono.
 
 ### Después
 
@@ -62,11 +62,11 @@ Todo desde la carpeta `servidor`:
 |---|---|
 | Ver qué pasa | `sudo docker compose logs --tail 50` |
 | Cambiar una clave o `config.toml` | editar `.env` o `config.toml` con `sudo nano` y después `sudo docker compose up -d --force-recreate` |
-| Actualizar | `git pull` y `sudo docker compose up -d --build` |
-| Otro teléfono | `sudo docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre OTRO --direccion LA_IP:7411` y `sudo docker compose restart` |
-| Estado | `sudo docker compose exec dictado python -c "import urllib.request as u;print(u.urlopen('http://127.0.0.1:7412/salud').read().decode())"` |
+| Actualizar | `git pull` y `sudo docker compose up -d --build`. Si `git pull` dice que la rama no existe, es que el PR ya se mezcló: `git remote set-branches origin main && git fetch --depth 1 && git checkout -B main origin/main`, y de nuevo |
+| Otro teléfono | `sudo docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre OTRO --direccion LA_IP:7411` y `sudo docker compose restart`. Con dos servidores, poner las dos direcciones y cargar ese SMS en el segundo con `sudo sh instalar.sh --sms "..."` |
+| Estado | `sudo sh instalar.sh` (de nuevo, sin opciones: no cambia nada y al final lo muestra) |
 
-En el estado, `"bien"` quiere decir que andan el motor principal y el local. `"degradado"`: hay dictado, pero falta uno de los dos; `avisos` dice cuál y por qué.
+`bien` quiere decir que andan el motor principal y el local. `degradado`: hay dictado, pero falta uno de los dos; abajo dice cuál y por qué.
 
 ### Sin Docker (systemd, Python 3.11 o más nuevo)
 
@@ -85,17 +85,19 @@ sudo chown -R dictado: /opt/dictado
 sudo cp dictado.service /etc/systemd/system/ && sudo systemctl enable --now dictado
 ```
 
-> **Ese SMS es la llave.** Quien lo lea puede usar tu servidor. Si se filtra, borrá ese teléfono de `telefonos.json` (con Docker: `sudo docker compose exec -u 0 dictado rm /datos/telefonos.json`, que los borra a todos), corré `instalar.sh` de nuevo y mandá el SMS nuevo. La ROM no lleva ninguna clave: no hace falta regrabarla.
+> **Ese SMS es la llave.** Quien lo lea puede usar tu servidor. Si se filtra, corré `sudo sh instalar.sh --nueva-clave` y mandá el SMS nuevo. Con dos servidores: en el primero, `--nueva-clave --direccion IP_DEL_PRIMERO:7411,IP_DEL_SEGUNDO:7411`; en el segundo, `--nueva-clave --sms "el SMS nuevo"`. Hay que hacerlo en los dos, porque la clave vieja sigue sirviendo donde no se borre. La ROM no lleva ninguna clave: no hace falta regrabarla.
 
 ## Medir la precisión con tu voz
 
 Es la única forma seria de elegir el orden de los motores. Grabá 20 o 30 mensajes como los que dictás, en una carpeta: `01.wav` con el audio y `01.txt` con lo que dijiste, y así.
 
+Desde la PC, copiarla al servidor (adentro de la carpeta `servidor`): `scp -r grabaciones root@LA_IP:uniwa/99_NO_FLASHEAR_DESARROLLO/dictado/servidor/`. Después, en el servidor:
+
 ```bash
 sudo docker compose run --rm -T -v "$PWD/grabaciones:/grabaciones:ro" dictado evaluar --config /datos/config.toml /grabaciones
 ```
 
-Sin Docker: `sudo -u dictado venv/bin/python -m vd_servidor evaluar --config config.toml grabaciones/`. Los WAV pueden tener cualquier frecuencia; se llevan a 16 kHz igual que en un dictado. Si un servicio avisa "límite alcanzado", espera y sigue.
+Sin Docker: `sudo -u dictado venv/bin/python -m vd_servidor evaluar --config config.toml grabaciones/`. Los WAV pueden tener cualquier frecuencia; se llevan a 16 kHz igual que en un dictado. Si un servicio avisa "límite alcanzado", espera y sigue. Carga otra copia del modelo local: hacen falta unos 2 GB de RAM libres. Lo que gasta en los servicios es aparte del tope.
 
 Muestra, para cada motor, cuántas palabras de cada 100 salieron mal y cuánto tardó. Dejá primero al mejor. Sumar a `pista` los nombres propios que uses seguido suele ayudar en los motores que la aceptan (Parakeet no la usa). Que sean palabras sueltas, no frases enteras: si un motor devuelve la pista en vez de lo dicho, el servidor lo descarta.
 
@@ -112,7 +114,7 @@ Leídos en las páginas oficiales el 24/12/2026. Cambian: confirmarlos antes de 
 
 - **Groq, límites:** 10 pedidos por minuto, 100 por día, 1.800 s de audio por hora y 7.200 s por día. La página los muestra bajo un título común a los planes gratis y pago, así que no queda claro si el pago tiene más. Al llegar contesta 429 y el servidor sigue con el próximo motor. Fuentes: [límites](https://console.groq.com/docs/rate-limits), [precios y formatos](https://console.groq.com/docs/speech-to-text).
 - **OpenAI:** no tiene plan gratis para esto. `whisper-1`, `gpt-4o-transcribe` y `gpt-4o-mini-transcribe` dejan de andar el 26/02/2027, por eso el ejemplo usa `gpt-transcribe`. Fuentes: [precios](https://developers.openai.com/api/docs/pricing.md), [transcripción](https://developers.openai.com/api/docs/guides/speech-to-text).
-- **Tope de gasto:** `presupuesto_usd_mes` en cada motor. Al llegar se saltea ese motor hasta el mes siguiente y el dictado sigue con los otros. El tope se respeta aunque no quede otro. Es una estimación propia; conviene poner también un tope en la cuenta del servicio.
+- **Tope de gasto:** `presupuesto_usd_mes` en cada motor; el ejemplo trae USD 5 por mes en cada uno. Al llegar se saltea ese motor hasta el mes siguiente y el dictado sigue con los otros. El tope se respeta aunque no quede otro. Es una estimación propia; conviene poner también un tope en la cuenta del servicio.
 
 ## Privacidad
 

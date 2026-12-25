@@ -1304,7 +1304,8 @@ static uint16 set_node_read_state(MMISMS_STATE_T *cur, uint8 mark_read) {
         nuevo[i] = nw;
         rec[i] = seg[i]->record_id;
         if (!nw) continue;
-        ask_status(seg[i], mark_read ? MN_SMS_MT_READED : MN_SMS_MT_TO_BE_READ);
+        ask_status(seg[i], (smt == MMISMS_MT_NOT_READ) ? MN_SMS_MT_READED : (smt == MMISMS_MT_HAVE_READ) ? MN_SMS_MT_TO_BE_READ
+                           : mark_read ? MN_SMS_SR_READED : MN_SMS_SR_TO_BE_READ);
         done++;
     }
     for (uint8 i = 0u; i < n; i++) {

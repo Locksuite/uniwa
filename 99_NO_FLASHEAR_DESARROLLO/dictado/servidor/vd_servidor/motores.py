@@ -240,8 +240,8 @@ class MotorLocal(Motor):
                 if time.monotonic() - t0 > 600:
                     espera = 5.0
                     continue                         # venia andando bien: reponerlo ya
-            except MotorError as e:
-                self.ultimo_error = str(e)
+            except Exception as e:                   # tambien "sin procesos libres": esta tarea no puede morir
+                self.ultimo_error = str(e) or type(e).__name__
             log.error("motor %s: %s; lo cargo de nuevo en %.0f s", self.nombre, self.ultimo_error, espera)
             await asyncio.sleep(espera)
             espera = min(espera * 2, 600.0)
@@ -251,10 +251,10 @@ class MotorLocal(Motor):
         raiz = str(Path(__file__).resolve().parent.parent)
         env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
         env["PYTHONPATH"] = raiz + os.pathsep + env.get("PYTHONPATH", "")
-        self._p = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "vd_servidor.trabajador", stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, env=env, limit=1 << 20)
         try:
+            self._p = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "vd_servidor.trabajador", stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, env=env, limit=1 << 20)
             r = await asyncio.wait_for(self._ida_y_vuelta(self.cfg, b""), self.arranque)
         except (asyncio.TimeoutError, OSError, EOFError, ValueError) as e:
             await self._matar()
@@ -447,7 +447,7 @@ class Cadena:
         mot = texto.motivo_rechazo(crudo, a.segundos, voz, pista)
         if mot:
             log.info("motor=%s ms=%d descartado: %s", m.nombre, ms, mot)
-            raise _Dudoso(mot, Resultado(texto.limpiar(crudo), m.nombre, ms) if mot == texto.POCO else None)
+            raise _Dudoso(mot, Resultado(texto.limpiar(crudo), m.nombre, ms) if mot in texto.CON_RESPALDO else None)
         return Resultado(texto.limpiar(crudo), m.nombre, ms)
 
     @staticmethod
@@ -457,13 +457,27 @@ class Cadena:
         m.corta.mal(espera)
         log.warning("motor=%s fallo: %s", m.nombre, motivo)
 
+    @staticmethod
+    def _respaldo(guardados: list, contestaron: int, voz: float) -> Resultado | None:
+        """Ningun motor dio un texto creible. Antes de decir "no se escucho nada": si dos coinciden, es eso; si
+        dijeron poco (ruido de fondo), lo mas largo; y si contesto uno solo, vale si el largo cuadra con la voz."""
+        for i, (_, r) in enumerate(guardados):
+            if any(texto.igual(r.texto, x.texto) for _, x in guardados[i + 1:]):
+                return r
+        pocos = [r for mot, r in guardados if mot == texto.POCO]
+        if pocos:
+            return max(pocos, key=lambda r: len(r.texto))
+        if contestaron == 1 and guardados and texto.cuadra(guardados[0][1].texto, voz):
+            return guardados[0][1]
+        return None
+
     def ventaja_para(self, a: Audio) -> float:
         return self.ventaja + a.segundos * 0.02      # dos minutos de audio son 4 MB para subir
 
     async def transcribir(self, a: Audio, voz: float, idioma: str = "es", pista: str = "") -> Resultado:
         orden = self._orden()
         ventaja = self.ventaja_para(a)
-        respaldo: Resultado | None = None
+        guardados: list[tuple[str, Resultado]] = []
         tareas: dict[asyncio.Task, int] = {}
         sig, dudosos, fallas = 0, 0, 0
         mejor: tuple[int, Resultado] | None = None
@@ -497,9 +511,8 @@ class Cadena:
                         fallo = True
                         dudosos += isinstance(e, _Dudoso)
                         fallas += not isinstance(e, _Dudoso)
-                        r = getattr(e, "util", None)
-                        if r and (respaldo is None or len(r.texto) > len(respaldo.texto)):
-                            respaldo = r
+                        if isinstance(e, _Dudoso) and e.util:
+                            guardados.append((str(e), e.util))
                 if mejor is None and sig < len(orden) and (fallo or not hechas):
                     tareas[asyncio.create_task(self._uno(orden[sig], a, voz, idioma, pista))] = sig
                     sig += 1
@@ -509,8 +522,9 @@ class Cadena:
                 t.cancel()
             if tareas:
                 await asyncio.gather(*tareas, return_exceptions=True)
-        if respaldo:
-            return respaldo
+        r = self._respaldo(guardados, dudosos, voz)
+        if r:
+            return r
         if dudosos and not fallas:
             raise SinVoz("ningun motor entendio palabras")
         if dudosos and voz < 0.6:

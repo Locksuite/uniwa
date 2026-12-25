@@ -84,6 +84,12 @@ static void p_otra_sim(void) {
     CHECK(RT()->voice_sim == 1, "recuerda la SIM que anda");
     int a = g_hd.activaciones; KD(WEB); if (host_top_win() == WIN_SMSV2_DIALOG) KD(WEB); hablar(2000); KD(WEB); CHECK(esperar(20000), "otra vez"); CHECK(g_hd.activaciones == a + 1, "sin volver a probar la que no anda");
 }
+static void p_sim_con_un_rechazo(void) { /* un tropiezo no alcanza para gastar datos de la otra linea */
+    host_set_sims(1, 1); g_hd.pdp_res[0] = 6; g_hd.pdp_en_el_acto = 1;
+    configurar(); abrir(ANA); hablar(200); CHECK(g_hd.activaciones == 1, "un rechazo (%d)", g_hd.activaciones);
+    g_hd.pdp_res[0] = 0; hablar(2500); KD(WEB); CHECK(esperar(20000), "termino"); texto_bien();
+    CHECK(RT()->voice_sim == 0, "sigue en la misma SIM");
+}
 static void p_corte(void) { /* la red se cae mientras habla y otra vez mientras espera */
     configurar(); abrir(ANA); hablar(3000); host_dictado_cortar_datos(); ir(2500); KD(WEB); ir(300); host_dictado_cortar_datos();
     CHECK(esperar(40000), "se recupera solo (error %u)", RT()->voice_err); texto_bien();
@@ -203,7 +209,7 @@ static void p_azar(void) { /* teclas y fallas al azar: que no quede nada abierto
 }
 
 static const struct { const char *n; void (*f)(void); } k_p[] = {
-    { "normal", p_normal }, { "largo", p_largo }, { "red_lenta", p_red_lenta }, { "en_el_acto", p_en_el_acto }, { "otra_sim", p_otra_sim },
+    { "normal", p_normal }, { "largo", p_largo }, { "red_lenta", p_red_lenta }, { "en_el_acto", p_en_el_acto }, { "otra_sim", p_otra_sim }, { "sim_con_un_rechazo", p_sim_con_un_rechazo },
     { "corte", p_corte }, { "sin_senal", p_sin_senal }, { "error_y_reintento", p_error_y_reintento }, { "datos_apagados", p_datos_apagados },
     { "pdp_mudo", p_pdp_mudo }, { "cancelar", p_cancelar }, { "llamada", p_llamada }, { "microfono", p_microfono }, { "memoria", p_memoria },
     { "clave_mala", p_clave_mala }, { "sin_voz", p_sin_voz }, { "bloqueante", p_bloqueante }, { "dns_lento", p_dns_lento }, { "traba", p_traba }, { "lleno", p_lleno }, { "insistir", p_insistir }, { "config_mala", p_config_mala }, { "azar", p_azar },

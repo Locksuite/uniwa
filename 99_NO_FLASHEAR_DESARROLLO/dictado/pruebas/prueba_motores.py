@@ -41,7 +41,8 @@ class M(Motor):
 
 def correr(cadena, voz=2.5):
     t0 = time.monotonic()
-    r = asyncio.run(cadena.transcribir(AUDIO, voz))
+    a = AUDIO if voz <= 3 else Audio(np.zeros(int(voz * 16000), np.int16), 16000)
+    r = asyncio.run(cadena.transcribir(a, voz))
     return r, time.monotonic() - t0
 
 
@@ -107,8 +108,19 @@ class Orden(unittest.TestCase):
     def test_poco_texto_pide_segunda_opinion_pero_no_se_tira(self):
         a, b = M("a", "Hola"), M("b", "Hola, te cuento que mañana no puedo ir porque tengo turno con el médico")
         self.assertEqual(correr(Cadena([a, b]), voz=12)[0].motor, "b")
-        self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", "Dale.")]), voz=12)[0].texto, "Dale.", "ruido de fondo: vale lo que hay")
+        self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", "Dale.")]), voz=12)[0].texto, "Dale", "ruido de fondo: vale lo que hay")
         self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", MotorError("500"))]), voz=12)[0].texto, "Dale")
+
+    def test_lo_que_parece_invento_vale_si_dos_coinciden_o_cuadra(self):
+        feliz = "Feliz cumple, " * 6 + "te quiero mucho, nos vemos el sábado a la noche"
+        for t, voz in (("Hasta la próxima", 0.9), ("Más información en www.anses.gob.ar", 2.5), (feliz, 8), ("Gracias por su atención", 1.2)):
+            self.assertEqual(correr(Cadena([M("a", t), M("b", t + ".")]), voz=voz)[0].texto, t, "dos coinciden")
+            self.assertEqual(correr(Cadena([M("a", t), M("b", MotorError("500"))]), voz=voz)[0].texto, t, "uno solo, y cuadra")
+        with self.assertRaises(SinVoz):              # 8 s de ruido: ni coinciden ni cuadra
+            correr(Cadena([M("a", "Música"), M("b", "Gracias por su atención.")]), voz=5.5)
+        with self.assertRaises(SinVoz):
+            correr(Cadena([M("a", "Gracias por ver el video."), M("b", "¡Gracias por ver el vídeo!")]), voz=8)
+        self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", "Gracias por ver el video."), M("c", "Dale")]), voz=8)[0].texto, "Dale")
 
     def test_repetir_la_pista_no_es_transcribir(self):
         from vd_servidor.config import PISTA
@@ -274,6 +286,10 @@ class Texto(unittest.TestCase):
             ("-5 grados hace", "-5 grados hace"),
             ("Dale 😀 joya 👍🏽", "Dale joya"),
             ("Te aviso. Subtítulos por la comunidad de Amara.org", "Te aviso."),
+            ("Llego a las ocho. ¡Gracias por ver el video!", "Llego a las ocho."),
+            ("Mandame el link. No olvides suscribirte al canal.", "Mandame el link."),
+            ("Gracias por ver el video de Tomi, está hermoso", "Gracias por ver el video de Tomi, está hermoso"),
+            ("Acordate de suscribirte al canal de Juan", "Acordate de suscribirte al canal de Juan"),
             ("Poné los subtítulos en español que la comunidad los subió. Dale", "Poné los subtítulos en español que la comunidad los subió. Dale"),
             ("Más información en www.anses.gob.ar, fijate ahí", "Más información en www.anses.gob.ar, fijate ahí"),
             ("cafe\u0301 con n\u0303oquis", "café con ñoquis"),
@@ -291,17 +307,19 @@ class Texto(unittest.TestCase):
     def test_rechazos(self):
         r = texto.motivo_rechazo
         self.assertEqual(r("", 3, 2), "vacio")
-        self.assertEqual(r("¡Suscríbete al canal!", 2, 0.3), "frase inventada")
+        self.assertEqual(r("¡Suscríbete al canal!", 2, 0.3), "vacio")
         self.assertEqual(r("no sé " * 9, 9, 8), "repeticion")
         self.assertEqual(r("palabras distintas que nadie puede decir en tan poquito tiempo", 0.6, 0.5), "demasiado texto para ese audio")
         for mal in ("Subtítulos por la comunidad", "Más información en www.alimmenta.com", "Subtitles by John Doe",
                     "Спасибо за просмотр", "ご視聴ありがとうございました"):
-            self.assertIn(r(mal, 3, 2), ("frase inventada", "otro idioma"), mal)
+            self.assertIn(r(mal, 3, 2), (texto.FRASE, "otro idioma"), mal)
         self.assertEqual(r("Mensaje de texto en español rioplatense vos tenés", 4, 2, "Mensaje de texto en español rioplatense: vos, tenés, querés."), "repite la pista")
         self.assertIsNone(r("Dale, che", 1.5, 1, "Mensaje de texto: vos, tenés, dale, che, laburo."))
         self.assertIsNone(r("El CBU es " + "cero " * 14 + "tres uno 0 0 0 0 0 0 0 0 5", 20, 14))
         self.assertEqual(r("0 " * 60, 20, 14), "repeticion")
         self.assertEqual(r("Hola", 12, 10), texto.POCO)
+        for bien in ("No, " * 10 + "no vengas hoy que estoy enfermo", "Te amo, " * 5, "Dale " * 7 + "Boca", "Boca " * 8, "Hola, " * 3 + "¿estás?"):
+            self.assertIsNone(r(bien, 8, 5), bien)
         for bien in ("Sí", "Dale", "Gracias", "Ok, gracias", "No, no, no, no", "ja ja ja ja ja ja ja ja", "Chau", "11 4567 8901"):
             self.assertIsNone(r(bien, 1.5, 0.6), bien)
 

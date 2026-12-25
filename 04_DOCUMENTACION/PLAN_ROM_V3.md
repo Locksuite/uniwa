@@ -24,7 +24,7 @@ Escrito el 25/12/2026. Los detalles técnicos están en la sección 26 del Archi
 
 | Archivo | Tamaño | SHA-256 |
 |---|---|---|
-| `V2000_ROM_V3.pac` | @TAM@ B | `@SHA@` |
+| `V2000_ROM_V3.pac` | 45.831.250 B | `b7ba11a256cd6087948893f6bc33dca8823cfa31e0fa2667578e833c06c8a7b2` |
 
 Las ROM viejas `CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac` y `..._SMS_V2.pac` **no** son esta: se reiniciaban.
 
@@ -91,6 +91,6 @@ Usarla como teléfono principal, con el Stock V05 a mano. Mirar batería, reinic
 3. **El servidor.** Con uno solo, si se cae no hay dictado hasta que vuelva: el audio queda guardado mientras la pantalla siga abierta. Para que no pare nunca hacen falta dos, en empresas distintas. El teléfono ya acepta dos.
 4. **Volver a V05 después de usar la V3:** el Stock muestra solo los primeros 200 lugares de mensajes, y algunos pueden aparecer bloqueados o en otra carpeta. Los demás no se borran, pero no se ven.
 5. **Mensajes muy largos:** se mandan de a 319 letras. Lo que sobra de un dictado queda esperando y se carga después de mandar lo anterior.
-6. **La SIM que se usa.** Si la SIM elegida para datos no conecta cinco veces seguidas, el dictado prueba con la otra. Puede gastar datos de esa línea.
+6. **La SIM que se usa.** El dictado empieza por la SIM que tuvo datos la última vez (la primera vez, la SIM 1). Si falla tres veces seguidas, o no contesta en 40 segundos, prueba con la otra. Puede gastar datos de esa línea.
 7. **Lo que la V3 no tiene** y el Stock sí: radio FM, juegos, navegador, MMS y 29 idiomas. Además corrige los APN argentinos.
 8. **Aviso de venta de fábrica.** El Stock V05 trae un programa que, una sola vez, manda por datos móviles el identificador de la SIM y la antena a un servidor de estadísticas de venta. V09 también lo trae. No lo tocamos: anularlo es un cambio chico, pero hay que probarlo en un teléfono.
