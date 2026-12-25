@@ -460,7 +460,7 @@ Tras auditar, desensamblar y compilar en entorno aislado la copia local de `ASDF
 | `GUISTR_STYLE_Init` | `0x8837814c` | `0x8833c680` | `(style, align, font_px, color565)` |
 | `GUISTR_LineBreak` | `0x885eb746` | `0x880b7202` | Salto de palabra nativo sobre `GUISTR_STYLE_T` |
 | `MMIDEFAULT_TurnOnBackLight` | `0x88aa9f8c` | `0x885f449c` | Enciende retroiluminación |
-| `MMIDEFAULT_AllowTurnOffBackLight` | `0x88aa9fde` | `0x885f44ee` | `0` impide apagado (lectura/juego); **obligatorio restaurar `1` en `MSG_CLOSE_WINDOW`/`MSG_LOSE_FOCUS`** |
+| `MMIDEFAULT_AllowTurnOffBackLight` | `0x88aaaa5e` (corregida: `0x88aa9fde` solo llama a dos funciones vacías) | sin verificar (`0x885f44ee` es la equivalente de la vieja) | `0` impide apagado (lectura/juego); **obligatorio restaurar `1` en `MSG_CLOSE_WINDOW`/`MSG_LOSE_FOCUS`** |
 | `GUIWIN_SetTitleDisplay` | `0x885b3620` | `0x88b4a60c` | En V09 hace `b.w 0x88b6c1cc`; `r0` debe ser `MMI_WIN_ID_T` |
 | `GUIWIN_SetSoftkeyDisplay` | `0x885b3652` | `0x88b4a610` | En V09 hace `b.w 0x88b6c1fe`; `r0` debe ser `MMI_WIN_ID_T` |
 | `GUIWIN_SetStbState` | `0x885b36ae` | `0x88b4a670` | En V09 hace `b.w 0x88b6c25a`; `r0` debe ser `MMI_WIN_ID_T` |

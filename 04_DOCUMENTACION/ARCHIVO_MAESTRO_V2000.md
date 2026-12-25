@@ -52,7 +52,7 @@ Nuestra auditoría binaria directa refuta dos afirmaciones del PDF de terceros i
 ### 2.2 Backups `03_MI_BACKUP_CELULAR` vs particiones FDL2 y margen libre exacto `[VERIFICADO EN BINARIO]`
 ResearchDownload (`ReadFlash` por COM11) leyó longitudes fijas conservadoras en lugar del fin físico de partición:
 - `kernel_COM11.bin`: 12.5 MiB (`13,107,200 B`).
-- `userimg_COM11.bin`: **13.5 MiB (`14,155,776 B`)** -> comparado contra Stock V05 (`13,776,576 B` = `0xd236c0`), deja **`379,200 B` (`370.3 KiB`) libres dentro de la ventana conservadora** y **`3,000,640 B` (`2,930.3 KiB`) hasta el límite real FDL2 de 16 MiB** (`16,777,216 B`). *(Nota: V09 llega a `16,773,120 B`, probando en binario que ResearchDownload/FDL2 acepta ~16 MiB en `USER_IMG`)*.
+- `userimg_COM11.bin`: **13.5 MiB (`14,155,776 B`)** -> comparado contra Stock V05 (`13,776,576 B` = `0xd236c0`), deja **`379,200 B` (`370.3 KiB`) libres dentro de la ventana conservadora** y **`3,000,640 B` (`2,930.3 KiB`) hasta el límite real FDL2 de 16 MiB** (`16,777,216 B`). *(Nota: las G1 a G3, hechas sobre V09, llegan a `16,773,120 B`, probando que ResearchDownload/FDL2 acepta ~16 MiB en `USER_IMG`. El Stock V09 mide `13,922,048 B`)*.
 - `mmires_COM11.bin`: **12.0 MiB (`12,582,912 B`)** -> comparado contra Stock V05 (`11,598,348 B` = `0xb0fa0c`), deja **`984,564 B` (`961.5 KiB`) libres dentro de 12 MiB** y **`13,567,476 B` (`12.94 MiB`) libres hasta el límite real FDL2 de 24 MiB** (`25,165,824 B`).
 - **ALERTA CRÍTICA SOBRE NV DE BACKUP**: El archivo `nv_imei_cali_COM11.bin` (256 KB) **está truncado a mitad del item NV `0x9c4`** `[VERIFICADO EN BINARIO]`. En cambio, **`nv_full_COM11.bin` (768 KB)** está íntegro y completo `[VERIFICADO EN BINARIO]`. Para restaurar calibración o IMEI en caso de desastre, **usar exclusivamente `nv_full_COM11.bin`**, nunca `nv_imei_cali_COM11.bin`.
 
@@ -1033,23 +1033,31 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 | Qué agrega V09 | — | Más chips NAND en FDL2/BOOT, noruego, y el módulo `holosys_sprd.c` / `holoutil_sprd.c`. No encontramos ningún arreglo identificable |
 | Módulo oculto | No está `[VERIFICADO EN BINARIO]` | Está en Stock V09, G3_AR_ES y G3_AR_ES_JAR_LOCK `[VERIFICADO EN BINARIO]` |
 
-**El módulo oculto.** Se inicia desde el arranque de la MMI (`0x882d8092` → `0x885ed572` en V09). Lleva la plantilla `cid=%d&imsi=%s&uuid=%s&%s=%d`, rutas `/cgdm/`, códigos de teclado que ningún manual menciona (`*#50141131#`) y los nombres de sus servidores partidos y en base64 para que no se vean. Arma un pedido con el **IMSI**, que identifica a la SIM. `[VERIFICADO EN BINARIO: está y se inicia]` `[NO VERIFICADO: cuándo llama, qué contestan y qué hace con la respuesta. No se contactó a ningún servidor]`
+**El módulo oculto.** Se inicia desde el arranque de la MMI (`0x882d7d24` → `0x885ec30a` en V09, que a los 5 s llama a `0x885ec230`). Lleva la plantilla `cid=%d&imsi=%s&uuid=%s&%s=%d`, rutas `/cgdm/`, códigos de teclado que ningún manual menciona (`*#50141131#`) y los nombres de sus servidores partidos y en base64 para que no se vean. Arma un pedido con el **IMSI**, que identifica a la SIM. `[VERIFICADO EN BINARIO: está y se inicia]` `[NO VERIFICADO: cuándo llama, qué contestan y qué hace con la respuesta. No se contactó a ningún servidor]`
 
 - **La ROM #2 (G3 con Java, secciones 20 a 23), que es la única confirmada en un teléfono, lleva ese módulo.**
-- V05 no es "limpia" del todo: conserva las direcciones de fábrica de estadísticas de venta, sincronización y MMS que también trae V09. No analizamos cuándo se usan.
+- **V05 no es "limpia" del todo.** Trae, igual que V09, un informe de venta de fábrica (`sales.c`): el arranque de la MMI (`0x88563a70` → `0x88aa9b28`) registra `0x88aa9ad6`; si el ítem `0x2A0000` vale 0, a los 5 s arma un `HTTP POST` a `/sales_statistics` con el IMSI y la antena. `[VERIFICADO EN BINARIO: está y se registra]` Parece mandarse una sola vez y rearmarse al borrar la NV de usuario `[INFERIDO]`. No se tocó. La diferencia entre las dos bases es entonces un informe contra dos, y que el de V09 está escondido a propósito.
 - En contra de V05: todas las builds anteriores de Mensajes V2 sobre V05 fallaron en el equipo. Las causas conocidas (ABI, accesos desalineados) están corregidas, pero la V3 todavía no corrió en uno. Y un teléfono con una NAND que solo soporte V09 **no debe** recibir FDL2/BOOT de V05: el de este proyecto vino con V05 de fábrica.
 
 ### 26.2 Errores corregidos
 - **OrderList verificado en V05**: `MMISMS_CreateOrderList` = `0x88B3C52E`, instrucción `0x88B3C56C` (`4ff02231` → `4ff04431`): los 211.200 B pasan del heap estático (940.032 B) al dinámico. KOSHER_AR_V1, FOX_S30, FOX_S30_HEB y G3_AR_ES no tienen este cambio. `[VERIFICADO EN BINARIO]` Que esa falta explique apagados es `[INFERIDO]`.
 - **Borrado de SMS de Stock** (`0x880B61E0`): leía la tabla de carpetas con el formato viejo de 200 mensajes. Parche nuevo.
 - **La build completa moría siempre** con `NameError: nokia_theme_res`. Ahora termina y exige el SHA-256 del Stock V05.
-- **Mensajes**: más de 30 errores, cada uno con su prueba en `host_sim/sim_regress.c`. Los peores: después de "Leer" un aviso la respuesta podía ir a otro contacto; se borraba por posición y no por mensaje; un borrador largo se cortaba; "Reintentar" en un mensaje recibido se lo mandaba de vuelta a quien lo escribió. Contra el código anterior, la misma batería da 38 errores.
+- **Mensajes**: más de 40 errores, cada uno con su prueba en `host_sim/sim_regress.c`. Los peores de la primera tanda: después de "Leer" un aviso la respuesta podía ir a otro contacto; se borraba por posición y no por mensaje; un borrador largo se cortaba; "Reintentar" en un mensaje recibido se lo mandaba de vuelta a quien lo escribió.
+- **Los que encontró una revisión independiente**, y que el simulador viejo no podía ver porque era más bueno que el Stock:
+  - Cada cambio de estado de un SMS deja una confirmación en la cola de la tarea de pantalla, de 500 lugares; llena, el teléfono se reinicia. Borrar o marcar conversaciones grandes ahora va en tandas de 40 con pantalla de avance (`JOB_VENTANA`, gancho en `0x885e8094`).
+  - Los SMS borrados quedaban en la lista de Stock hasta reiniciar, y al llegar a 1.760 los nuevos no aparecían. Ahora se sacan con `0x88b3c388`, y el cambio a leído usa `0x88b3cd92`.
+  - La SIM de un SMS está en los bits 12 a 14 del estado, también en los guardados en la SIM; 18 a 20 son la carpeta.
+  - Los datos de SMS largo del nodo están en `+0` (referencia), `+2` (total) y `+3` (parte), no en `+0x5a`. Stock encadena de a 6 partes. Si falta una, se avisa en el lugar.
+  - Reintentar usaba una opción de Stock que reenvía otro texto. Los borradores se perdían al apagar: ahora van en NV `0xC9E4..0xC9F5`.
+  - El primer arranque borraba las marcas de "bloqueado" y de carpeta de los 200 SMS de Stock: ahora las convierte.
+  - `sci_gethostbyname_ext` (`0x8832f2bc`) congela el teléfono hasta 10 s: se usa la consulta de una vuelta `0x882de9a0`. La función de la luz es `0x88aaaa5e`; `0x88aa9fde` solo llama a dos funciones vacías.
 - **Documentación**: `0x8832FC56`, `0x88BA6497`, `0x8802988C` y `0x88029264` figuraban como funciones y son **cadenas de texto**. Llamarlas cuelga el teléfono. Están en `forbidden_apis`.
 
 ### 26.3 Dictado por 4G
 El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor propio, que prueba varios motores en orden y termina en uno local sin cuotas. Carpeta `99_NO_FLASHEAR_DESARROLLO/dictado/` (`LEEME.md` para instalar, `PROTOCOLO.md` para el detalle).
 
-- **Se activa con un SMS** (`DICTADO1 servidor:puerto CLAVE`) que arma el servidor: abrirlo, Opciones, "Activar dictado". La ROM no lleva claves y no hay que regrabarla para cambiar de servidor. Se guarda en el ítem NV `0xC9D0` (libre: SMS `0xC380..0xC95B`, agenda `0xCB50..0xCF48`). Sin configurar no se llama a ninguna API de audio ni de red.
+- **Se activa con un SMS** (`DICTADO1 servidor:puerto CLAVE`) que arma el servidor: abrirlo, Opciones, "Activar dictado". La ROM no lleva claves y no hay que regrabarla para cambiar de servidor. Quien tenga dos servidores pone las dos direcciones en el mismo SMS. Se guarda en el ítem NV `0xC9D0` (libre: SMS `0xC380..0xC95B`, agenda `0xCB50..0xCF48`). Sin configurar no se llama a ninguna API de audio ni de red.
 - **Micrófono**: `NULL_CODEC` + `ARMVB_RECORD`, la vía del grabador de video nativo, a 16 kHz (`obj+0x238`). El aviso corre en interrupción cada 10 ms y solo copia.
 - **Red**: `MMIAPIPDP_Active` con el APN del perfil elegido, sockets sin bloqueo, reintentos, cambio de SIM y reactivación de datos. Se manda mientras se habla; hasta 60 s de voz esperan en memoria sin señal.
 - **Pantallas**: `capturas_mensajes_v3/dictado_*.png`.
@@ -1059,9 +1067,10 @@ El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor pr
 ### 26.4 Verificación hecha
 | Prueba | Qué corre de verdad | Resultado |
 |---|---|---|
-| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado, 1.500 SMS | 69 + 68 pruebas, 2.876 comprobaciones de regresión, fuzz de 120.000 pasos: 0 fallas |
-| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; y Mensajes completo contra el servidor | TODO BIEN |
+| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado que copia los límites del Stock, 1.500 SMS | @SIM@ |
+| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; Mensajes completo contra el servidor; el instalador | @DIC@ |
 | `dictado/verificacion/firmware_e2e.py` | **El payload ARM del `.pac`, el servicio de audio y el driver de grabación nativos y el pedido de datos nativo**, en Unicorn, contra el servidor real | 2 dictados seguidos y una cancelación: 40.000 muestras de 40.000 a 16 kHz, 0 accesos desalineados |
+| `dictado/verificacion/lista_real.py` | **Marcar leído y borrar, compilados para el chip, contra la lista de SMS nativa** (crear, insertar, sacar y mover son código de Stock) | Hasta 1.350 SMS: enlaces, contadores, lugares libres y pedidos al módem exactos; nunca más de 40 confirmaciones juntas |
 | `verify_emulation_v2.py`, `check_v2000.py` | ABI, pantallas, parches, invariantes del repo | PASAN |
 | Contenido del `.pac` | Comparado con el Stock V05 | Solo cambian `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; los otros 25 componentes son idénticos |
 

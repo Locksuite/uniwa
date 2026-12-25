@@ -1018,7 +1018,7 @@
       "name": "MMISMS_UpdateUnreadOrder",
       "signature": "void UpdateUnreadUI(uint32 rec_id_or_zero)",
       "category": "sms_mmi",
-      "notes": ""
+      "notes": "elige la sublista por el estado del flag, limpia el nodo y lo devuelve al pool. Probada en Unicorn (lista_real.py)"
     },
     {
       "addr": "0x88b7241c",
@@ -1381,14 +1381,14 @@
       "notes": "V09=0x885f449c"
     },
     {
-      "addr": "0x88aa9fde",
-      "call_addr": "0x88aa9fdf",
+      "addr": "0x88aaaa5e",
+      "call_addr": "0x88aaaa5f",
       "mode": "thumb",
       "macro": "sdk_MMIDEFAULT_AllowTurnOffBackLight",
       "name": "MMIDEFAULT_AllowTurnOffBackLight",
       "signature": "void MMIDEFAULT_AllowTurnOffBackLight(uint32 allow)",
       "category": "power",
-      "notes": "V09=0x885f44ee; re-enable allow=1 on MSG_CLOSE_WINDOW/MSG_LOSE_FOCUS"
+      "notes": "corregida 2026-12-25 (la vieja, 0x88aa9fde / V09 0x885f44ee, solo llama a dos funciones vacias); volver a allow=1 en MSG_CLOSE_WINDOW/MSG_LOSE_FOCUS"
     },
     {
       "addr": "0x885fab84",
@@ -1664,11 +1664,10 @@
       "addr": "0x8832f2bc",
       "call_addr": "0x8832f2bd",
       "mode": "thumb",
-      "macro": "sdk_gethostbyname_ext",
       "name": "sci_gethostbyname_ext",
       "signature": "const uint8 * sci_gethostbyname_ext(const char *name, uint32 netid)",
       "category": "dictado_4g",
-      "notes": "NULL = pendiente; lista de IP en +0x18; repetir cada 2 s"
+      "notes": "CONGELA hasta 10 s si no esta en cache: no usar desde la pantalla. Usar la de una vuelta (0x882de9a0)"
     },
     {
       "addr": "0x883513fc",
@@ -1739,6 +1738,63 @@
       "signature": "uint32 SCI_GetTickCount(void)",
       "category": "dictado_4g",
       "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x882de9a0",
+      "call_addr": "0x882de9a1",
+      "mode": "thumb",
+      "macro": "sdk_dns_consulta",
+      "name": "dns_consulta_una_vuelta",
+      "signature": "const uint8 * dns(const char *name, uint32 af, uint32 netif, int32 *err, void *cero)",
+      "category": "dictado_4g",
+      "notes": "no bloquea: err > 0 = pendiente, repetir; 0 = listo, lista de IP en +0x18"
+    },
+    {
+      "addr": "0x882a2fac",
+      "call_addr": "0x882a2fad",
+      "mode": "thumb",
+      "macro": "sdk_dns_netif",
+      "name": "netid_a_netif",
+      "signature": "uint32 netif(uint32 netid)",
+      "category": "dictado_4g",
+      "notes": "el netif que pide 0x882de9a0"
+    },
+    {
+      "addr": "0x88b3cd92",
+      "call_addr": "0x88b3cd93",
+      "mode": "thumb",
+      "macro": "sdk_ChangeOrder",
+      "name": "MMISMS_ChangeOrder",
+      "signature": "uint32 MMISMS_ChangeOrder(MMISMS_STATE_T *viejo, MMISMS_STATE_T *copia_con_flag_nuevo)",
+      "category": "sms_mmi",
+      "notes": "sacar + insertar + icono. Probada en Unicorn (lista_real.py)"
+    },
+    {
+      "addr": "0x88b3f6f8",
+      "call_addr": "0x88b3f6f9",
+      "mode": "thumb",
+      "name": "MMISMS_GetCurOp",
+      "signature": "uint8 * op(uint32 tipo)",
+      "category": "sms_mmi",
+      "notes": "tipo 3 = envio en curso; +0x1c = mensaje"
+    },
+    {
+      "addr": "0x88b3f768",
+      "call_addr": "0x88b3f769",
+      "mode": "thumb",
+      "name": "MMISMS_HasNextPart",
+      "signature": "uint32 sigue(const void *msg)",
+      "category": "sms_mmi",
+      "notes": "1 si a un SMS largo le faltan partes por enviar"
+    },
+    {
+      "addr": "0x880b6340",
+      "call_addr": "0x880b6341",
+      "mode": "thumb",
+      "name": "MMISMS_HandleUpdateStatusCnf",
+      "signature": "void f(const void *sig)",
+      "category": "sms_mmi",
+      "notes": "confirmacion de MNSMS_UpdateSmsStatus (0xA1C3); se llama desde 0x885e8094"
     }
   ],
   "forbidden_apis": [
@@ -1898,9 +1954,9 @@
         "addr_raw": "+0x10..0x39 (42 B: [0]=bcd_len, [1]=ton, [2..]=bcd_digits)",
         "preview_len": "+0x3a (uint8, <=28 bytes)",
         "preview": "+0x3c..0x57 (wchar[14])",
-        "longsms_seq": "+0x5a (uint16)",
-        "longsms_max": "+0x5c (uint8)",
-        "longsms_cur": "+0x5d (uint8)",
+        "longsms_seq": "+0x00 (uint16) referencia",
+        "longsms_max": "+0x02 (uint8) total",
+        "longsms_cur": "+0x03 (uint8) parte, desde 1",
         "next_ptr": "+0x60 (MMISMS_STATE_T *)",
         "longsms_next": "+0x70 (MMISMS_STATE_T *)"
       }
@@ -2330,6 +2386,11 @@
       "date": "2026-12-25",
       "category": "dictado_4g",
       "summary": "19 APIs de microfono, datos moviles y sockets del V05, ejecutadas en Unicorn con el firmware real (dictado/verificacion/firmware_e2e.py). 4 direcciones viejas eran texto: pasan a prohibidas."
+    },
+    {
+      "date": "2026-12-25",
+      "category": "sms_mmi",
+      "summary": "Lista de SMS del V05: sacar 0x88b3c388, mover 0x88b3cd92, insertar 0x88b3c92c, probadas en Unicorn contra la lista real. Cabezas en 0x81ace798: +0xC4 recien llegados, +0xC8 sin leer (contador +0x28), +0xCC leidos. Nodo: +0 referencia, +2 total, +3 parte de SMS largo. Corregidas AllowTurnOffBackLight (0x88aaaa5e) y DNS sin bloqueo (0x882de9a0)."
     }
   ]
 }
