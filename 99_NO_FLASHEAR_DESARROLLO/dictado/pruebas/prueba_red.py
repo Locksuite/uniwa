@@ -185,15 +185,31 @@ class Red(unittest.IsolatedAsyncioTestCase):
                 r = await dictar(x, p.mio, ring=6000, factor=20)
             self.assertEqual((r["estado"], r["error"], r["bytes"]), (LISTO, E_LLENO, 6000))
 
-    async def test_otro_servidor_sin_el_principio(self):
-        """El telefono ya solto lo confirmado y el servidor nuevo no lo tiene: avisa que hay que repetir, en
-        vez de insistir para siempre."""
+    async def test_ningun_servidor_tiene_el_principio(self):
+        """El telefono ya solto lo confirmado, el primer servidor se reinicio y el segundo nunca lo tuvo: avisa
+        que hay que repetir, en vez de insistir para siempre."""
         x = voz_falsa(3.0)
         async with MotorFalso(("ok", "no")) as f1, MotorFalso(("ok", "no")) as f2, Arnes(http(f1)) as a, Arnes(http(f2)) as b:
-            async with Proxy(a.puerto, {"cortar_sube": 15000}, *[{"rechazar": 1}] * 40) as p:
+            async def reinicio():
+                while not a.almacen.d or a.abiertas:
+                    await asyncio.sleep(0.001)
+                a.almacen.d.clear()
+            async with Proxy(a.puerto, {"cortar_sube": 15000}, {}) as p:
+                t = asyncio.create_task(reinicio())
                 r = await dictar(x, p.mio, b.puerto, ring=6000, factor=8, plazo_ms=60000, reintentos=3)
+                await t
             self.assertEqual((r["estado"], r["error"]), (ERROR, E_PERDIDO), r)
             self.assertEqual((len(f1.pedidos), len(f2.pedidos)), (0, 0))
+
+    async def test_el_servidor_que_tiene_el_principio_tarda_en_volver(self):
+        """El segundo no lo tiene, pero el primero vuelve despues de varias fallas: no se pierde nada."""
+        x = voz_falsa(3.0)
+        async with MotorFalso(("ok", BIEN)) as f1, MotorFalso(("ok", "no")) as f2, Arnes(http(f1)) as a, Arnes(http(f2)) as b:
+            async with Proxy(a.puerto, {"cortar_sube": 15000}, *[{"rechazar": 1}] * 6, {}) as p:
+                r = await dictar(x, p.mio, b.puerto, ring=13000, factor=8, plazo_ms=60000)
+            await self.bien(r)
+            self.assertGreater(r["base"], 0, "habia soltado el principio")
+            self.assertEqual((len(f1.pedidos), len(f2.pedidos)), (1, 0))
 
     async def test_tope_de_tiempo_y_cancelar(self):
         async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f)) as s:

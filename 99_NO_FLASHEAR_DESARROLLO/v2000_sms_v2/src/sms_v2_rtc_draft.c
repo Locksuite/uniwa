@@ -108,7 +108,7 @@ void sms_v2_on_incoming_sms_order(MMISMS_STATE_T *st) {
     /* Llego con la pregunta "eliminar conversacion" abierta, o mientras se borra: ese no se toca */
     SmsV2Runtime *rt = sms_v2_rt();
     if (rt && STATE_STORAGE(st->flag) == MN_SMS_STORAGE_ME &&
-        (rt->job_kind == JOB_DELETE || (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG) &&
+        (rt->job_kind != JOB_NONE || (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG) &&
          (rt->dlg_kind == DLG_CONFIRM_DEL_THREAD || rt->dlg_kind == DLG_CONFIRM_DEL_MULTI)))) {
         if (rt->keep_n >= 16u) rt->keep_n = 15u;
         rt->keep_rec[rt->keep_n++] = st->record_id;

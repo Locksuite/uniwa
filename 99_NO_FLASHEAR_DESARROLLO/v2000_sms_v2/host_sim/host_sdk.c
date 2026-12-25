@@ -238,7 +238,7 @@ static void build_nv_record(const DbMsg *m, int part, uint8 *rec) {
     memset(rec, 0, 0xE8);
     uint8 *t = rec + 0x12;
     int pos = 0;
-    int mo = m->mo_mt >= MMISMS_MO_SEND_FAIL;
+    int mo = m->mo_mt >= 5;
     int udhi = m->total > 1;
     t[pos++] = (uint8)((mo ? 0x01 : 0x04) | (udhi ? 0x40 : 0));
     if (mo) t[pos++] = 0x00; /* MR */
@@ -347,7 +347,7 @@ int host_db_add(const HostSmsSpec *s) {
     strncpy(m->num, s->num, sizeof(m->num) - 1);
     m->box = s->box; m->sim = s->sim; m->time = s->time;
     m->mo_mt = (s->box == 1) ? (s->unread ? MMISMS_MT_NOT_READ : MMISMS_MT_HAVE_READ)
-             : (s->box == 2) ? MMISMS_MO_SEND_SUCC : (s->box == 3) ? MMISMS_MO_SEND_FAIL : MMISMS_MO_DRAFT;
+             : (s->box == 2) ? 5 : (s->box == 3) ? 6 : 7; /* numeros del V05 (0x88b3c4b6), a proposito sin usar nuestro header */
     m->storage = MN_SMS_STORAGE_ME;
     m->len = host_utf8_to_w(s->utf8, m->body, 1000);
     m->ucs2 = 0;
@@ -483,6 +483,12 @@ uint32 host_ChangeOrder(MMISMS_STATE_T *n, MMISMS_STATE_T *nuevo) {
     if (p > 0) m->node[p - 1]->longsms_next = x;
     m->node[p] = x;
     if (p == 0) m->en_lista = sublista_de(x->flag);
+    if (p == 0 && m->falta) for (int q = 1; q < m->nviva; q++) { /* incompleto: Stock junta las demas partes con esta (0x88b3cac0) */
+        MMISMS_STATE_T *y = node_alloc();
+        *y = *m->node[q]; y->flag = STATE_SET_MO_MT(y->flag, STATE_MO_MT(x->flag));
+        memset(m->node[q], 0, sizeof(*y));
+        m->node[q - 1]->longsms_next = y; m->node[q] = y;
+    }
     memset(n, 0, sizeof(*n));
     g_lista_sucia = 1;
     return 1;

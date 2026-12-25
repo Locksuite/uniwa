@@ -182,8 +182,13 @@ static void red_falla(VdClient *c, uint32_t t, uint8_t motivo) {
     c->ultimo_err = motivo;
     if (motivo == VD_ERR_CLAVE) { if (c->claves_mal < 255u) c->claves_mal++; }
     else c->claves_mal = 0u;
-    if (motivo == VD_ERR_PERDIDO) { if (c->huecos < 255u) c->huecos++; }
-    uint8_t n = c->cfg.n_endpoints;
+    /* "No tengo el principio": solo cuenta si lo dicen TODOS. Uno que no contesta puede volver con el audio. */
+    uint8_t n = c->cfg.n_endpoints, yo = (uint8_t)(1u << c->ep);
+    if (motivo != VD_ERR_PERDIDO) { c->sin_principio &= (uint8_t)~yo; c->huecos = 0u; }
+    else {
+        c->sin_principio |= yo;
+        if (c->sin_principio == (uint8_t)((1u << n) - 1u)) { c->sin_principio = 0u; c->huecos++; }
+    }
     c->ep = (uint8_t)((c->ep + 1u) % n);
     if (c->fallas < 250u) c->fallas++;
     uint32_t espera = 100u;
@@ -199,7 +204,7 @@ static void red_falla(VdClient *c, uint32_t t, uint8_t motivo) {
     if (c->claves_mal >= 2u * n && c->estado != VD_GRABANDO) a_error(c, VD_ERR_CLAVE);
     /* Ninguno tiene el principio del audio y aca ya no esta: insistir no puede salir bien. Avisar ya,
      * aunque siga hablando: lo que diga tampoco serviria. */
-    if (c->huecos >= 2u * n) { cerrar_audio(c); a_error(c, VD_ERR_PERDIDO); }
+    if (c->huecos >= 2u) { cerrar_audio(c); a_error(c, VD_ERR_PERDIDO); }
 }
 
 static void sellar(VdClient *c, uint32_t n) { /* c->tx[2..2+n) en claro -> registro listo */
@@ -285,7 +290,7 @@ static uint8_t procesar(VdClient *c, const uint8_t *m, uint32_t n, uint32_t t) {
             c->parte = 0u;
             c->texto_n = 0u; c->texto[0] = 0u;
             c->red = R_FLUJO;
-            c->huecos = 0u;
+            c->huecos = 0u; c->sin_principio = 0u;
             c->fallas = 0u;
             c->claves_mal = 0u;
             c->t_avance = t;
@@ -495,7 +500,7 @@ uint8_t vd_start(VdClient *c) {
     c->muestras = 0u; c->crc = 0xFFFFFFFFu;
     c->cerrado = 0u; c->hay_medio = 0u; c->fin_env = 0u; c->got_pend = 0u; c->forzar = 0u;
     c->error = VD_ERR_NINGUNO; c->aviso = VD_ERR_NINGUNO; c->ultimo_err = VD_ERR_NINGUNO;
-    c->fallas = 0u; c->claves_mal = 0u; c->huecos = 0u; c->nivel = 0u; c->pico = 0;
+    c->fallas = 0u; c->claves_mal = 0u; c->huecos = 0u; c->sin_principio = 0u; c->nivel = 0u; c->pico = 0;
     c->texto_n = 0u; c->texto[0] = 0u;
     vd_adpcm_init(&c->enc);
     c->t_ini = t; c->t_mic = t; c->t_prox = t; c->t_avance = t; c->t_tx = t;

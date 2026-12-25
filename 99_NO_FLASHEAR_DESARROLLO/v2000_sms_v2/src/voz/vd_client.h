@@ -77,7 +77,7 @@ typedef struct {
     uint8_t  red, ep, fallas, claves_mal;
     uint8_t  start_env, fin_env, got_pend, forzar;
     uint8_t  cerrado, hay_medio, medio, ultimo_err;
-    uint8_t  motivo, parte, huecos, _res;
+    uint8_t  motivo, parte, huecos, sin_principio; /* sin_principio: un bit por servidor */
 
     /* audio codificado: posiciones absolutas desde el inicio del dictado */
     uint32_t cab;        /* bytes producidos */

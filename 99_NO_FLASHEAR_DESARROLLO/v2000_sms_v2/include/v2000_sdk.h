@@ -153,9 +153,10 @@ typedef struct {
 #define MMISMS_MT_HAVE_READ     2u
 #define MMISMS_MT_SR_NOT_READ   3u
 #define MMISMS_MT_SR_HAVE_READ  4u
-#define MMISMS_MO_SEND_FAIL     5u
-#define MMISMS_MO_SEND_SUCC     6u
+#define MMISMS_MO_SEND_SUCC     5u  /* 0x88b3c4b6: NV 4..7 (enviado) -> 5, NV 3 -> 6; bandeja 2 = 5, bandeja 3 = 6 */
+#define MMISMS_MO_SEND_FAIL     6u
 #define MMISMS_MO_DRAFT         7u
+#define MMISMS_ES_MIO(m)        ((m) >= MMISMS_MO_SEND_SUCC)
 
 /* Flag helpers inside MMISMS_STATE_T.flag (+0x0c) verified from 0x88b5b7ec..0x88b5b962 */
 #define STATE_STORAGE(f)      ((uint32)(f) & 0x3u)           /* 1=ME, 2=SIM */

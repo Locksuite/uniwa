@@ -203,7 +203,7 @@ static void draw_list_screen(uint32 win_id) {
                 sms_v2_draw_text(&dev, prev_x, (int16)(cur_y + 22), (int16)(prev_x + 38), (int16)(cur_y + 38),
                                  w_drf, 6u, f.sub, S30_DRAFT_888, ALIGN_LEFT);
                 prev_x += 38;
-            } else if (t->last_mo_mt >= MMISMS_MO_SEND_FAIL && !t->is_orphan_draft) {
+            } else if (MMISMS_ES_MIO(t->last_mo_mt) && !t->is_orphan_draft) {
                 static const wchar w_you[] = { 'T',0x00FA,':',' ',0 };
                 sms_v2_draw_text(&dev, prev_x, (int16)(cur_y + 22), (int16)(prev_x + 26), (int16)(cur_y + 38),
                                  w_you, 4u, f.sub, S30_SEC_888, ALIGN_LEFT);

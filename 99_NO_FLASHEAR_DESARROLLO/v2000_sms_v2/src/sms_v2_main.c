@@ -401,19 +401,23 @@ void sms_v2_hook_send_cnf(const uint8 *sig) {
     typedef void (*FnStockSendCnf)(const void *);
     typedef uint8 *(*FnCurOp)(uint32 tipo);
     typedef uint32 (*FnHasNext)(const void *);
+    uint8 *volatile *actual = (uint8 *volatile *)0x81ad224cu; /* operacion de SMS en curso */
+    uint8 *op = PNULL, quedan = 0u;
     uint32 cause = 1u, sim = 0u, sigue = 0u;
     if (sig) {
         cause = *(const uint32 *)(sig + 0x10u);
         sim   = *(const uint32 *)(sig + 0x18u);
-        if (cause == 0u) {
-            /* Un SMS largo se confirma parte por parte. Mirar ANTES de Stock (que ya manda la que sigue)
-             * si falta alguna, con su misma pregunta: 0x88b40962 usa esta para decidir. */
-            uint8 *op = ((FnCurOp)0x88b3f6f9u)(3u);
-            if (op && ((FnHasNext)0x88b3f769u)(op + 0x1cu)) sigue = 1u;
-        }
+        op    = ((FnCurOp)0x88b3f6f9u)(3u);
+        /* Un SMS largo se confirma parte por parte. Mirar ANTES de Stock (que ya manda la que sigue)
+         * si falta alguna, con su misma pregunta: 0x88b40962 usa esta para decidir. */
+        if (op && cause == 0u && ((FnHasNext)0x88b3f769u)(op + 0x1cu)) sigue = 1u;
+        if (op) quedan = op[1];
     }
     ((FnStockSendCnf)0x88b40f37u)(sig);
     if (!sig || sigue) return;
+    /* Con señal mala Stock insiste solo hasta 3 veces (0x88b42108 gasta uno de op[1] y vuelve a mandar): todavia
+     * no fallo. Ofrecer ahora la otra SIM podia mandarlo dos veces. */
+    if (op && cause != 0u && quedan > 0u && *actual == op && op[1] == (uint8)(quedan - 1u)) return;
     sms_v2_on_send_cnf((cause == 0u) ? 1u : 0u, sim);
 }
 
@@ -424,24 +428,33 @@ void sms_v2_hook_status_cnf(const void *sig) {
     sms_v2_on_status_cnf();
 }
 
-#define MMISMS_UNREAD_HEAD_PTR (*(MMISMS_STATE_T * volatile *)(MMISMS_ORDER_LIST_ADDR + 0xC4u))
+/* Los no leidos estan en dos sublistas, ordenadas por la hora de la red. Un SMS con hora vieja entra en el medio:
+ * mirar si cambio el primero no alcanza. bits = un bit por registro; con buscar = 1 devuelve el que no estaba. */
+static MMISMS_STATE_T *recorrer_no_leidos(uint32 *bits, uint8 buscar) {
+    for (uint32 l = 0xC4u; l <= 0xC8u; l += 4u) {
+        MMISMS_STATE_T *cur = *(MMISMS_STATE_T * volatile *)(MMISMS_ORDER_LIST_ADDR + l);
+        for (uint32 g = 0u; cur && ((uint32)cur >> 28) == 8u && g < 2000u; g++, cur = cur->next_ptr) {
+            MMISMS_STATE_T *seg = cur;
+            for (uint32 k = 0u; seg && ((uint32)seg >> 28) == 8u && k < 8u; k++, seg = seg->longsms_next) {
+                uint32 r = seg->record_id;
+                if (STATE_STORAGE(seg->flag) != MN_SMS_STORAGE_ME || r >= MMISMS_MAX_ME_NUM_V2) continue;
+                if (!buscar) bits[r >> 5] |= 1u << (r & 31u);
+                else if (!(bits[r >> 5] & (1u << (r & 31u)))) return seg;
+            }
+        }
+    }
+    return PNULL;
+}
 
 uint32 sms_v2_hook_sms_ind(const uint8 *sig) {
     typedef uint32 (*FnStockSmsInd)(const void *);
-    MMISMS_STATE_T *prev_unread = MMISMS_UNREAD_HEAD_PTR;
-    MMISMS_STATE_T *prev_read   = MMISMS_ORDER_HEAD_PTR;
+    uint32 estaban[(MMISMS_MAX_ME_NUM_V2 + 31u) / 32u];
+    sdk_SCI_MEMCLR(estaban, sizeof(estaban));
+    (void)recorrer_no_leidos(estaban, 0u);
     uint32 res = ((FnStockSmsInd)0x885c6ea9u)(sig);
-    MMISMS_STATE_T *new_node = MMISMS_UNREAD_HEAD_PTR;
-    if (!new_node || new_node == prev_unread) {
-        new_node = MMISMS_ORDER_HEAD_PTR;
-        if (new_node == prev_read) new_node = PNULL;
-    }
-    if (new_node && ((uint32)new_node >> 28) == 8u) {
-        uint8 mo_mt = (uint8)STATE_MO_MT(new_node->flag);
-        if (mo_mt == MMISMS_MT_NOT_READ || mo_mt == MMISMS_MT_HAVE_READ ||
-            mo_mt == MMISMS_MT_SR_NOT_READ) {
-            sms_v2_on_incoming_sms_order(new_node);
-        }
+    MMISMS_STATE_T *nuevo = recorrer_no_leidos(estaban, 1u);
+    if (nuevo) {
+        sms_v2_on_incoming_sms_order(nuevo);
     } else if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST) || msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
         MmiWinId win = msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD) ? WIN_ID_SMSV2_THREAD : WIN_ID_SMSV2_LIST;
         msdk_mmk_post_win_msg(win, MSG_SMSV2_REFRESH, PNULL, 0u);
