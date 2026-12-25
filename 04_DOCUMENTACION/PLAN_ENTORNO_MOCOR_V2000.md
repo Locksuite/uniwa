@@ -31,7 +31,7 @@ Todo lo listado en esta sección fue verificado por desensamblado Capstone / Uni
   - Inyección de código C custom (`custom.ld`): **`PAYLOAD_BASE = 0x88D24000`**, límite **`256 KB` (`262,144 B`)**.
 - **Anclas RAM / NV**:
   - `0x81AD05A0` (`MMISMS_RAM_NV17`, `800 B`): `[0..749]` 1,500 nibbles de carpeta ME; `[752..755]` puntero heap `g_rt` en **`0x81AD0890`** (puesto a `0` en arranque en frío); `[756..799]` `SmsV2PersistNv` (`44 B`) en **`0x81AD0894`**.
-  - `0x81ACE798` (`g_mmisms_order`): `+0xC4` cabeza de lista no leídos, `+0xC8` cabeza maestra de leídos.
+  - `0x81ACE798` (`g_mmisms_order`): `+0xC4` recién llegados, `+0xC8` sin leer, `+0xCC` leídos, `+0xD0` enviados, `+0xD4` fallidos, `+0xD8` borradores (corregido el 2026-12-25 contra el código original).
   - Items NV: `NV_SMS_LOCK_ITEM_ID = 0x00070008` (`200 B`), `NV_SMS_PARAM_ITEM_ID = 0x00070011` (`800 B`), registros SMS ME `NV_SMS_BASE_ME_ID = 0xC380 + id` (`0xE8` = `232 B`, con sello `'RT'` `0x5254` en `+0xC8..+0xCF`).
 - **Invariantes obligatorios del payload C**:
   - **`.data == 0` y `.bss == 0`**: el bootloader NO inicializa RAM estática en `0x88D24000`. Todo estado vive en heap (`sdk_SCI_ALLOCA`, `sizeof(SmsV2Runtime) < 64,000 B`) o NV.
@@ -41,7 +41,7 @@ Todo lo listado en esta sección fue verificado por desensamblado Capstone / Uni
 
 ### 2.2 Subsistemas MOCOR Verificados (MMK, GUIEDIT, GUISTR, MMISMS)
 - **`MMK` (Ventanas y Controles)**:
-  - **IDs de ventana seguros**: el módulo `0x0007` (`0x00070F13..16`) provoca lectura fuera de rango en `MMI_GetWinIdName` (`0x885FA9B6` / `0x8843A602`). Usar el módulo libre **`0x003E`**: `0x003E0001..0x003E0006` (SMS V2) y `0x003E0100..0x003E0FFF` (futuras apps).
+  - **IDs de ventana seguros**: el módulo `0x0007` (`0x00070F13..16`) provoca lectura fuera de rango en `MMI_GetWinIdName` (`0x885FA9B6` / `0x8843A602`). Usar el módulo libre **`0x003E`**: `0x003E0001..0x003E0007` (SMS V2 y dictado) y `0x003E0100..0x003E0FFF` (futuras apps).
   - **Retorno por defecto en WinProc**: usar siempre `return 0u;`. Nunca invocar handlers de despacho global como default.
   - **`MMK_CreateControl` -> Handle real**: devuelve `IGUICTRL_T *`, **NO** `MMI_HANDLE_T`. Convertir obligatoriamente con `sdk_IGUICTRL_GetCtrlHandle(ctrl_ptr)` (`0x88b4d25du`) antes de llamar `EDIT_*`, `sdk_MMK_SetActiveCtrl`, `sdk_MMK_SetCtrlDisableActive` o `sdk_GUIAPICTRL_SetBothRect`.
   - **Foco en controles**: `sdk_MMK_SetCtrlDisableActive(h, 1u)` desactiva foco (`0xF033`); `0u` reactiva antes de `sdk_MMK_SetActiveCtrl(h, 1u)`.
@@ -61,6 +61,8 @@ Todo lo listado en esta sección fue verificado por desensamblado Capstone / Uni
   - Recorrer órdenes vía `sdk_GetBoxCount(box)` + `sdk_GetOrderByBox(box, idx)` (`box 1..4`); carga de SMS en SIM asíncrona con `sdk_SMS_ReadByOrder` -> `MSG_SMSV2_READ_DONE` (`0x0107`).
 
 ### 2.3 Las 12 Direcciones Prohibidas de Stock V05 (Bloqueadas Automáticamente)
+> Desde el 2026-12-25 son 16: se sumaron `0x8832FC56`, `0x88BA6497`, `0x8802988C` y `0x88029264`, que figuraban como funciones y son cadenas de texto. La lista vigente es la de `mocor_abi_catalog.json`.
+
 | Dirección | Nombre real / Motivo del fallo | Reemplazo seguro |
 | :--- | :--- | :--- |
 | `0x8835a992` | `MMK_DispatchWinMsg`: recursión infinita si se llama desde WinProc | `return 0u;` |
@@ -182,3 +184,9 @@ El modelo deberá seguir exactamente los pasos de `C:\V2000\.agents\skills\mocor
 
 ### Actualización de Catálogo tras Auditoría `mocor-native-suite` (2026-12-15)
 - Tras auditar e ingestar `ASDFG0537701349/mocor-native-suite` (copia local en `99_NO_FLASHEAR_DESARROLLO/referencia_mocor_native_suite/`, reporte `herramientas_analisis/audit_mocor_native_suite_report.txt`), el catálogo `mocor_abi_catalog.json` creció de **`130` -> `152` APIs verificadas en Stock V05** (`GUILCD_*`, `GUISTR_*`, `MMIDEFAULT_*`, `GUIWIN_*`, `MMI_GetLabelTextByLang`, `SFS_*Internal`, `SFS_Find*`, `MMISMS_AutoSig*`), sumó **`2` structs** (`SFS_FIND_DATA_T`, `GUIMENU_GROUP_T`) y amplió `references/mocor_architecture.md` (Sección 8). `check_v2000.py` validado en **PASS (`exit code 0`)**.
+
+### Actualización por la ROM V3 (2026-12-25)
+- Catálogo: **177 APIs verificadas, 16 prohibidas y 8 structs**. Entraron las de micrófono, datos móviles y sockets, ejecutadas con el código original en Unicorn, y las de la lista de SMS.
+- Pruebas nuevas, además de las de las 4 fases: simulador de Mensajes para PC (`host_sim/`), controles del ELF (`payload_gates.py`, `comprobar_arm.sh`), pruebas del dictado (`dictado/pruebas/`) y dos contra el código original del teléfono (`dictado/verificacion/`).
+- El build acepta GCC o clang y exige el SHA-256 del Stock V05. La salida es `out/V2000_ROM_V3.pac`.
+- Qué cambió y resultados: `ARCHIVO_MAESTRO_V2000.md`, sección 26.

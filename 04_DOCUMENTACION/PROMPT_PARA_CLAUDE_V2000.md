@@ -1,5 +1,7 @@
 # Prompt Maestro para Auditar y Expandir la ROM del UNIWA V2000 con Claude
 
+> **Documento histórico**, de la auditoría previa a la V2. Para seguir con el proyecto hoy, usar `PROMPT_PARA_CONTINUAR_V2000.md`. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 > **Instrucciones de uso rápido**:
 > - **Si usas Claude Code / terminal con acceso local a `C:\V2000`**: Copia y pega todo el bloque dentro de la sección **"MODO A — PROMPT LISTO PARA COPIAR (ACCESO LOCAL)"**.
 > - **Si usas Claude Web / Desktop (subiendo archivos)**: Adjunta primero los archivos listados en el **"MODO B — LISTA DE ADJUNTOS"** y luego pega el mismo prompt indicando que trabaje con los adjuntos.

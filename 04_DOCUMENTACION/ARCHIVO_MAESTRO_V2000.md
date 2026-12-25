@@ -13,6 +13,8 @@
 >
 > **REGLA OBLIGATORIA DE CONTINUIDAD ENTRE SESIONES**: Al **finalizar cualquier sesión de trabajo**, el asistente o desarrollador **DEBE actualizar siempre este archivo (`ARCHIVO_MAESTRO_V2000.md`)** registrando los cambios realizados, nuevas direcciones verificadas, parches aplicados, resultados de pruebas/emulación, hashes de compilación y próximos pasos, para que al iniciar una nueva sesión con `"lee el archivo maestro"` exista contexto completo y exacto sin re-auditar desde cero.
 
+> **POR DÓNDE EMPEZAR (al día el 2026-12-25)**: la versión vigente es la **ROM V3 sobre Stock V05**, en la **sección 26**. Se prueba con `PLAN_ROM_V3.md` y se retoma con `PROMPT_PARA_CONTINUAR_V2000.md`. Las secciones 1 a 7 describen el teléfono. Las 8 a 25 son la historia, en orden: sus `.pac`, hashes y "próximos pasos" ya no valen, y donde contradigan a la 26, vale la 26. **La V3 todavía no corrió en ningún teléfono.**
+
 ---
 
 ## 1. Resumen Ejecutivo y Desmentido de Mitos
@@ -1017,6 +1019,8 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 - **Simulador host** (`host_sim/`, `run_sim.sh`): corre la lógica real de `src/*.c` contra un SDK falso con 1.500 registros NV reales (GSM-7, UCS-2, multiparte UDH), agenda, envío y ventanas. **71/71 pruebas OK** con voz simulada y **69/69** con el backend real `NONE`; 0 escrituras sobre la barra de estado nativa, 0 liberaciones inválidas, pico de heap `~114 KB`. Capturas en `04_DOCUMENTACION/capturas_mensajes_v3/`.
 
 ### 25.4 Pendiente para hardware
+> Los puntos 1, 2 y 4 están hechos (sección 26). El 3 sigue pendiente, en `PLAN_ROM_V3.md`.
+
 1. Ubicar y verificar en V05 la instrucción del pool de OrderList (o confirmar el candidato único del script) antes de flashear con la memoria llena.
 2. Generar el `.pac` en la PC (`python build_v2000_sms_v2.py`), repetir los gates con GCC y correr `verify_emulation_v2.py` con el Stock V05.
 3. Probar en el equipo: abrir la lista con 1.500 SMS (tiempo), hilo largo, recibir mientras se lee, enviar con la memoria llena, borrar conversación, IDs de ventana `0x003E0007` sin colisión.
@@ -1078,3 +1082,15 @@ El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor pr
 | Contenido del `.pac` | Comparado con el Stock V05 | Solo cambian `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; los otros 25 componentes son idénticos |
 
 **Lo que ninguna de estas pruebas dice:** si arranca en el equipo, la calidad real del micrófono a 16 kHz, el 4G real y el APN de la SIM, la memoria libre, la batería, y la precisión del dictado con voz de verdad.
+
+### 26.5 Archivos y cómo retomar
+| Archivo | Para qué |
+|---|---|
+| `04_DOCUMENTACION/PLAN_ROM_V3.md` | Grabar y probar, por etapas. Tiene el tamaño y el SHA-256 del `.pac` vigente |
+| `04_DOCUMENTACION/PROMPT_PARA_CONTINUAR_V2000.md` | Preparar la PC, armar, correr las pruebas y el prompt para otra IA |
+| `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md`, `PROTOCOLO.md` | Servidor de dictado, y cómo habla con el teléfono |
+| `.agents/skills/mocor-v2000/` | Reglas, guía de la lista de SMS (`mocor_architecture.md`, parte 5) y catálogo de direcciones |
+
+El `.pac` no está en el repositorio porque `.gitignore` excluye las ROM. Siguiendo `PROMPT_PARA_CONTINUAR_V2000.md` desde una copia limpia, con clang y lld 18.1.3, sale idéntico (mismo SHA-256). Con GCC u otra versión de clang el hash cambia: repetir las pruebas.
+
+**Próximos pasos:** 1) la etapa 1 del plan, en un V2000 que haya venido con V05; 2) el servidor de dictado y la medición de precisión; 3) mezclar el PR si la prueba sale bien.

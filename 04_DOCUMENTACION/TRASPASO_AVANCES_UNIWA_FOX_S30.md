@@ -1,5 +1,7 @@
 # Traspaso Técnico — Firmware Unificado UNIWA V2000 + FOX Series 30+
 
+> **Documento histórico**, del 3/12/2026. Los `.pac` y hashes de abajo son de versiones anteriores. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 **Fecha:** 2026-12-03  
 **Carpeta de trabajo:** `v2000_fox_s30/`  
 **Base utilizada:**

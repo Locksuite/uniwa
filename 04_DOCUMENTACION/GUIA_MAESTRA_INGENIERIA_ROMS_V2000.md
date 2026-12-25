@@ -1,5 +1,7 @@
 # GUÍA MAESTRA DE INGENIERÍA DE ROMS — UNIWA V2000 (UMS9117 / MOCOR 20A)
 
+> **Documento histórico**, del 11 y 15/12/2026. Compara las ROM de esa fecha; "nuestra ROM local" es la FOX_S30, no la V3. Desde entonces se encontró que V09 y las G3 llevan un módulo oculto que arma pedidos con el IMSI (Archivo Maestro, 26.1): sirven para estudiar, no como base. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 > **Propósito**: Manual técnico exhaustivo derivado de la comparación binaria, desensamblado ARM/Thumb-2, extracción visual y emulación viva en Unicorn ARM Cortex-A7 de **12 firmwares `.pac`** del UNIWA V2000: 2 ROMs Stock del fabricante (**V05** y **V09**), 8 variantes comunitarias a través de 3 generaciones (**Gen 1**, **Gen 1 con parches**, **Gen 2**, **Gen 3**, en sabores *Full/Pública*, *Kosher/Sin SMS-Radio* y *Vaada*), y nuestras 2 ROMs locales ([CT16S_V2000_B28B_FOX_S30.pac](file:///c:/V2000/01_FLASHEAR_AQUI/CT16S_V2000_B28B_FOX_S30.pac) y [CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac](file:///c:/V2000/05_ROM_LISTA_PARA_FLASHEAR/CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac)).
 >
 > **Etiquetas de evidencia empleadas en todo este documento**:

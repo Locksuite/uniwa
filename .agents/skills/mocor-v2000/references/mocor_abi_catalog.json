@@ -2068,7 +2068,8 @@
       "0x003E0110": "WIN_HEBREW_CAL_MAIN",
       "0x003E0118": "CTRL_HEBREW_CAL_EDIT",
       "0x003E0120": "WIN_ZMANIM_MAIN",
-      "0x003E0128": "CTRL_ZMANIM_EDIT"
+      "0x003E0128": "CTRL_ZMANIM_EDIT",
+      "0x003E0007": "WIN_SMSV2_VOICE"
     },
     "future_apps_range": "0x003E0100..0x003E0FFF"
   },
@@ -2391,6 +2392,11 @@
       "date": "2026-12-25",
       "category": "sms_mmi",
       "summary": "Lista de SMS del V05: sacar 0x88b3c388, mover 0x88b3cd92, insertar 0x88b3c92c, probadas en Unicorn contra la lista real. Cabezas en 0x81ace798: +0xC4 recien llegados, +0xC8 sin leer (contador +0x28), +0xCC leidos. Nodo: +0 referencia, +2 total, +3 parte de SMS largo. Corregidas AllowTurnOffBackLight (0x88aaaa5e) y DNS sin bloqueo (0x882de9a0)."
+    },
+    {
+      "date": "2026-12-25",
+      "category": "window_id",
+      "summary": "Reserved 0x003E0007 = WIN_SMSV2_VOICE"
     }
   ]
 }

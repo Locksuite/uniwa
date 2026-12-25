@@ -1,5 +1,7 @@
 # Análisis de la ROM del Uniwa V2000 (UMS9117 / MOCOR)
 
+> **Documento histórico**, del 20/11/2026, anterior a la V2. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 Fecha del análisis: 2026-11-20 · Objetivo: entender cómo funciona la ROM para crear una versión mejorada
 (conversaciones en hilo, más lugar para mensajes, calendario hebreo y más).
 
