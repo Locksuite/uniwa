@@ -78,7 +78,7 @@ def ram_inicial(kernel: bytes) -> bytes:
 
 
 class Telefono:
-    def __init__(self, kernel, user, sim, ram):
+    def __init__(self, kernel, user, sim, ram, alinear=True):
         e = self.e = Emu(kernel, user, ram)
         self.ms, self.nv, self.luz, self.mal = 5000, {}, [], []
         self.sim = sim
@@ -124,7 +124,8 @@ class Telefono:
         # --- control de alineacion en nuestro codigo (el chip corta con SCTLR.A = 1)
         self.accesos, self.dec, self.md = 0, {}, Cs(CS_ARCH_ARM, CS_MODE_THUMB)
         self.md.detail = True
-        e.uc.hook_add(UC_HOOK_CODE, self._alineado, begin=PAYLOAD, end=0x88FFFFFF)
+        if alinear:                                  # cuesta caro: una llamada a Python por instruccion
+            e.uc.hook_add(UC_HOOK_CODE, self._alineado, begin=PAYLOAD, end=0x88FFFFFF)
 
     TAM = {"ldr": 4, "str": 4, "ldrh": 2, "strh": 2, "ldrsh": 2, "ldrd": 4, "strd": 4, "push": 4, "pop": 4, "ldm": 4, "stm": 4}
 
