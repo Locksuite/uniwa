@@ -164,7 +164,7 @@ uint16 host_utf8_to_w(const char *u, wchar *out, uint16 cap) {
 typedef struct {
     int used;
     uint8 storage;   /* MN_SMS_STORAGE_ME / _SIM */
-    uint8 box, mo_mt, sim, ucs2, nparts;
+    uint8 box, mo_mt, sim, ucs2, nparts, total, falta, dcs;
     char num[32];
     uint32 time;
     wchar body[1000];
@@ -239,7 +239,7 @@ static void build_nv_record(const DbMsg *m, int part, uint8 *rec) {
     uint8 *t = rec + 0x12;
     int pos = 0;
     int mo = m->mo_mt >= MMISMS_MO_SEND_FAIL;
-    int udhi = m->nparts > 1;
+    int udhi = m->total > 1;
     t[pos++] = (uint8)((mo ? 0x01 : 0x04) | (udhi ? 0x40 : 0));
     if (mo) t[pos++] = 0x00; /* MR */
     if (is_alpha_num(m->num)) {
@@ -254,16 +254,16 @@ static void build_nv_record(const DbMsg *m, int part, uint8 *rec) {
         t[pos++] = nd; t[pos++] = ton; memcpy(&t[pos], dig, (nd + 1) / 2); pos += (nd + 1) / 2;
     }
     t[pos++] = 0x00; /* PID */
-    t[pos++] = m->ucs2 ? 0x08 : 0x00;
+    t[pos++] = m->dcs ? m->dcs : m->ucs2 ? 0x08 : 0x00;
     if (!mo) { memset(&t[pos], 0x11, 7); pos += 7; }
     int per = m->ucs2 ? PART_CHARS_UCS : PART_CHARS_GSM;
-    if (m->nparts == 1) per = m->ucs2 ? 70 : 160;
+    if (m->total == 1) per = m->ucs2 ? 70 : 160;
     int start = part * per;
     int cnt = m->len - start; if (cnt > per) cnt = per; if (cnt < 0) cnt = 0;
     uint8 *udl = &t[pos++];
     uint8 *ud = &t[pos];
     int udh_len = 0;
-    if (udhi) { ud[0] = 5; ud[1] = 0; ud[2] = 3; ud[3] = g_concat_ref; ud[4] = m->nparts; ud[5] = (uint8)(part + 1); udh_len = 6; }
+    if (udhi) { ud[0] = 5; ud[1] = 0; ud[2] = 3; ud[3] = g_concat_ref; ud[4] = m->total; ud[5] = (uint8)(part + 1); udh_len = 6; }
     if (m->ucs2) {
         for (int i = 0; i < cnt; i++) { ud[udh_len + 2 * i] = (uint8)(m->body[start + i] >> 8); ud[udh_len + 2 * i + 1] = (uint8)m->body[start + i]; }
         *udl = (uint8)(udh_len + 2 * cnt);
@@ -279,7 +279,7 @@ static void build_nv_record(const DbMsg *m, int part, uint8 *rec) {
 static uint32 node_flag(const DbMsg *m) {
     uint32 f = m->storage;
     f = STATE_SET_MO_MT(f, m->mo_mt);
-    if (m->ucs2) f |= 1u << 7;
+    if (m->total > 1) f |= (1u << 7) | (m->falta ? 0u : 1u << 8); /* largo, y completo */
     f |= ((uint32)m->sim & 7u) << 12; /* 0x88b5b800: bits 12-14 en telefono y en SIM; 18-20 es la carpeta */
     return f;
 }
@@ -314,7 +314,8 @@ static void db_build_nodes(int id) {
         uint16 pl = m->len < 14 ? m->len : 14;
         memcpy(n->preview, m->body + p * (m->ucs2 ? PART_CHARS_UCS : PART_CHARS_GSM) * (m->nparts > 1), pl * 2);
         n->preview_len = (uint8)pl;
-        n->longsms_max = m->nparts > 1 ? m->nparts : 0;
+        n->longsms_seq = (uint16)(id + 1);
+        n->longsms_max = m->total;
         n->longsms_cur = (uint8)(p + 1);
         if (prev) prev->longsms_next = n;
         prev = n;
@@ -323,6 +324,21 @@ static void db_build_nodes(int id) {
     m->nviva = m->nparts;
     m->en_lista = (m->mo_mt == MMISMS_MT_HAVE_READ || m->mo_mt == MMISMS_MT_SR_HAVE_READ) ? 2 : 1;
 }
+
+/* Falta la parte p (desde 0) de un mensaje largo: no llego nunca */
+void host_db_perder_parte(int id, int p) {
+    DbMsg *m = &g_db[id];
+    g_rec_owner[m->rec[p]] = 0;
+    MMISMS_STATE_T *n = m->node[p];
+    if (p > 0) m->node[p - 1]->longsms_next = n->longsms_next;
+    memset(n, 0, sizeof(*n));
+    for (int q = p; q + 1 < m->nviva; q++) { m->node[q] = m->node[q + 1]; m->rec[q] = m->rec[q + 1]; }
+    m->nviva--; m->falta = 1;
+    m->nparts = m->nviva;
+    g_lista_sucia = 1;
+}
+/* Reescribe el DCS guardado (avisos de casilla, clase de mensaje) */
+void host_db_dcs(int id, uint8 dcs) { g_db[id].dcs = dcs; }
 
 int host_db_add(const HostSmsSpec *s) {
     if (g_db_n >= DB_MAX) return -1;
@@ -339,6 +355,7 @@ int host_db_add(const HostSmsSpec *s) {
     int single = m->ucs2 ? 70 : 160, per = m->ucs2 ? PART_CHARS_UCS : PART_CHARS_GSM;
     m->nparts = (uint8)(m->len <= single ? 1 : (m->len + per - 1) / per);
     if (m->nparts > 8) m->nparts = 8;
+    m->total = m->nparts;
     for (int p = 0; p < m->nparts; p++) {
         int r = free_rec();
         if (r < 0) { for (int q = 0; q < p; q++) g_rec_owner[m->rec[q]] = 0; return -1; }
@@ -358,7 +375,7 @@ int host_db_add_sim(const HostSmsSpec *s, uint16 sim_index) {
     DbMsg *m = &g_db[id];
     for (int p = 0; p < m->nparts; p++) g_rec_owner[m->rec[p]] = 0; /* no ocupa memoria del telefono */
     m->storage = MN_SMS_STORAGE_SIM;
-    m->nparts = 1;
+    m->nparts = m->total = 1;
     m->rec[0] = sim_index;
     db_build_nodes(id);
     g_lista_sucia = 1;
@@ -707,11 +724,12 @@ void host_voice_tick(void) { if (g_v.busy && g_v.waited < 0xFFF0) g_v.waited++; 
 uint8 host_voice_status(void) { return g_v.rec ? VOICE_ST_GRABA : 0u; }
 uint8 host_voice_level(void) { return (uint8)((g_ms / 100 * 5u + 3u) % 8u); }
 uint8 host_voice_stop(void) { if (!g_v.rec) return 0; g_v.rec = 0; g_v.audio = 1; g_v.busy = 1; g_v.waited = 0; return 1; }
-uint8 host_voice_poll(wchar *out, uint16 cap, uint16 *len) {
+uint8 host_voice_poll(const wchar **txt, uint16 *len) {
+    static wchar out[4000];
     if (!g_v.busy) return VOICE_POLL_ERROR;
     if (g_v.waited < g_v.delay) return VOICE_POLL_WAIT;
     if (g_v.err && g_v.fails_left) { g_v.fails_left--; g_v.busy = 0; return VOICE_POLL_ERROR; }
-    *len = host_utf8_to_w(g_v.txt, out, cap); g_v.busy = 0; g_v.audio = 0;
+    *len = host_utf8_to_w(g_v.txt, out, 4000); *txt = out; g_v.busy = 0; g_v.audio = 0;
     return VOICE_POLL_DONE;
 }
 uint8 host_voice_progress(void) {

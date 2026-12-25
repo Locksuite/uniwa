@@ -12,7 +12,7 @@ import comun
 import numpy as np
 from vd_servidor import motores, texto
 from vd_servidor.__main__ import nueva_clave
-from vd_servidor.audio import Audio
+from vd_servidor.audio import Audio, remuestrear
 from vd_servidor.cripto import claves_telefono
 from vd_servidor.config import ConfigInvalida, leer, leer_claves
 from vd_servidor.motores import Cadena, Cortacircuitos, Gasto, Motor, MotorError, SinMotores, SinVoz
@@ -86,6 +86,34 @@ class Orden(unittest.TestCase):
     def test_un_error_de_programa_en_un_motor_no_tumba_la_cadena(self):
         with self.assertLogs("vd.motores", "ERROR"):
             r, _ = correr(Cadena([M("a", ZeroDivisionError()), M("b", "sigo andando")]))
+        self.assertEqual(r.motor, "b")
+
+    def test_un_servicio_colgado_deja_de_demorar_cada_dictado(self):
+        a, b = M("a", "nunca", tarda=30), M("b", "listo")
+        c = Cadena([a, b], ventaja=0.1, cortesia=0.02)
+        self.assertEqual([correr(c)[0].motor for _ in range(5)], ["b"] * 5)
+        self.assertEqual((a.pedidos, a.corta.estado, a.ultimo_error), (3, "abierto", "tarda demasiado"))
+        self.assertLess(correr(c)[1], 0.05)
+
+    def test_el_local_que_todavia_carga_no_demora_a_nadie(self):
+        a, l, b = M("a", MotorError("500")), M("local", "tarde", tarda=9, piso=True), M("b", "yo sí")
+        l.listo = False
+        r, dt = correr(Cadena([a, l, b], ventaja=5))
+        self.assertEqual((r.motor, l.pedidos), ("b", 0))
+        self.assertLess(dt, 0.5)
+        l.tarda = 0
+        self.assertEqual(correr(Cadena([l]))[0].motor, "local", "si es el unico, se lo espera")
+
+    def test_poco_texto_pide_segunda_opinion_pero_no_se_tira(self):
+        a, b = M("a", "Hola"), M("b", "Hola, te cuento que mañana no puedo ir porque tengo turno con el médico")
+        self.assertEqual(correr(Cadena([a, b]), voz=12)[0].motor, "b")
+        self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", "Dale.")]), voz=12)[0].texto, "Dale.", "ruido de fondo: vale lo que hay")
+        self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", MotorError("500"))]), voz=12)[0].texto, "Dale")
+
+    def test_repetir_la_pista_no_es_transcribir(self):
+        from vd_servidor.config import PISTA
+        c = Cadena([M("a", PISTA), M("b", "¿Venís hoy?")])
+        r = asyncio.run(c.transcribir(AUDIO, 2.5, pista=PISTA))
         self.assertEqual(r.motor, "b")
 
     def test_plazo_vencido(self):
@@ -197,6 +225,44 @@ class Presupuesto(unittest.TestCase):
                 self.assertEqual(Gasto(f).usd, {})
 
 
+    def test_el_tope_se_respeta_aunque_no_quede_otro(self):
+        caro = M("caro", "soy caro", usd_por_hora=3600, presupuesto_usd_mes=5)
+        c = Cadena([caro])
+        for _ in range(2):
+            correr(c)
+        with self.assertRaises(SinMotores):
+            correr(c)
+        self.assertEqual(caro.pedidos, 2)
+
+    def test_lo_rechazado_no_se_cuenta_y_lo_que_no_contesto_si(self):
+        for que, tarda, plazo, usd in ((MotorError("503"), 0, 12, 0), ("nunca", 9, -0.7, 3), ("ok", 0, 12, 3)):
+            m = M("m", que, tarda=tarda, plazo=plazo, usd_por_hora=3600)
+            c = Cadena([m])
+            try:
+                correr(c)
+            except SinMotores:
+                pass
+            self.assertAlmostEqual(c.gasto.usd.get("m", 0), usd, msg=str(que))
+
+
+class Audios(unittest.TestCase):
+    def test_remuestreo(self):
+        """Lo que entra queda igual; lo que no entra desaparece en vez de volverse ruido sobre la voz."""
+        def nivel(x):
+            return float(np.sqrt((x[2000:-2000].astype(float) ** 2).mean()))
+        for de in (8000, 22050, 44100, 48000):
+            t = np.arange(de) / de
+            for f in (300, 1000, 3000, 9500, 15000):
+                if f < de / 2:
+                    y = remuestrear((10000 * np.sin(2 * np.pi * f * t)).astype(np.int16), de, 16000)
+                    self.assertEqual(len(y), 16000)
+                    if f < 8000:
+                        self.assertAlmostEqual(nivel(y) / 7071, 1, delta=0.02, msg=(de, f))
+                    else:
+                        self.assertLess(nivel(y), 10, (de, f))
+        self.assertEqual(len(remuestrear(np.zeros(0, np.int16), 8000, 16000)), 0)
+
+
 class Texto(unittest.TestCase):
     def test_limpieza(self):
         for crudo, bien in [
@@ -208,6 +274,8 @@ class Texto(unittest.TestCase):
             ("-5 grados hace", "-5 grados hace"),
             ("Dale 😀 joya 👍🏽", "Dale joya"),
             ("Te aviso. Subtítulos por la comunidad de Amara.org", "Te aviso."),
+            ("Poné los subtítulos en español que la comunidad los subió. Dale", "Poné los subtítulos en español que la comunidad los subió. Dale"),
+            ("Más información en www.anses.gob.ar, fijate ahí", "Más información en www.anses.gob.ar, fijate ahí"),
             ("cafe\u0301 con n\u0303oquis", "café con ñoquis"),
             ("uno\n\n\ndos", "uno\ndos"),
             ("son $1.500,50 al 11-2345-6789", "son $1.500,50 al 11-2345-6789"),
@@ -216,8 +284,8 @@ class Texto(unittest.TestCase):
             self.assertEqual(texto.limpiar(texto.limpiar(crudo)), texto.limpiar(crudo), "limpiar dos veces da lo mismo")
 
     def test_corta_en_palabra_entera(self):
-        t = texto.limpiar("palabra " * 300)
-        self.assertLessEqual(len(t), 1600)
+        t = texto.limpiar("palabra " * 400)
+        self.assertLessEqual(len(t), 2600)
         self.assertTrue(t.endswith("palabra..."))
 
     def test_rechazos(self):
@@ -226,7 +294,15 @@ class Texto(unittest.TestCase):
         self.assertEqual(r("¡Suscríbete al canal!", 2, 0.3), "frase inventada")
         self.assertEqual(r("no sé " * 9, 9, 8), "repeticion")
         self.assertEqual(r("palabras distintas que nadie puede decir en tan poquito tiempo", 0.6, 0.5), "demasiado texto para ese audio")
-        for bien in ("Sí", "Dale", "Gracias", "Ok, gracias", "No, no, no, no", "ja ja ja ja ja", "Chau", "11 4567 8901"):
+        for mal in ("Subtítulos por la comunidad", "Más información en www.alimmenta.com", "Subtitles by John Doe",
+                    "Спасибо за просмотр", "ご視聴ありがとうございました"):
+            self.assertIn(r(mal, 3, 2), ("frase inventada", "otro idioma"), mal)
+        self.assertEqual(r("Mensaje de texto en español rioplatense vos tenés", 4, 2, "Mensaje de texto en español rioplatense: vos, tenés, querés."), "repite la pista")
+        self.assertIsNone(r("Dale, che", 1.5, 1, "Mensaje de texto: vos, tenés, dale, che, laburo."))
+        self.assertIsNone(r("El CBU es " + "cero " * 14 + "tres uno 0 0 0 0 0 0 0 0 5", 20, 14))
+        self.assertEqual(r("0 " * 60, 20, 14), "repeticion")
+        self.assertEqual(r("Hola", 12, 10), texto.POCO)
+        for bien in ("Sí", "Dale", "Gracias", "Ok, gracias", "No, no, no, no", "ja ja ja ja ja ja ja ja", "Chau", "11 4567 8901"):
             self.assertIsNone(r(bien, 1.5, 0.6), bien)
 
     def test_no_se_cuelga_con_textos_raros(self):
@@ -261,6 +337,40 @@ class Configuracion(unittest.TestCase):
         self.assertEqual(leer_claves(self.d / "telefonos.json"), {self.i: self.k, i2: k2})
         self.assertEqual((self.d / "telefonos.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((len(i2), len(k2)), (8, 32))
+
+    def test_mismo_telefono_en_dos_servidores(self):
+        """El SMS que genero el primero alcanza para cargarlo en el segundo, sin copiar archivos."""
+        from vd_servidor.__main__ import leer_sms, sms_configuracion
+        sec = os.urandom(16)
+        t = sms_configuracion("a.example:7411,b.example:7411", sec)
+        self.assertEqual(leer_sms("  " + t.lower() + "\n"), ("a.example:7411,b.example:7411", sec))
+        for mal in ("", "hola", t[:-1], t + "A", t.replace("a.ex", "c.ex"), t.rsplit(" ", 1)[0]):
+            with self.assertRaisesRegex(ValueError, "no es el SMS completo"):
+                leer_sms(mal)
+        for _ in range(2):                           # repetirlo no lo duplica
+            nueva_clave(self.d / "telefonos.json", "V2000", leer_sms(t)[1])
+        self.assertEqual(len(leer_claves(self.d / "telefonos.json")), 2)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() == 0, "hace falta ser root")
+    def test_clave_con_sudo_no_le_saca_el_archivo_al_servicio(self):
+        f = self.d / "telefonos.json"
+        os.chown(f, 4321, 4321)
+        nueva_clave(f, "otro")
+        self.assertEqual((f.stat().st_uid, f.stat().st_gid, f.stat().st_mode & 0o777), (4321, 4321, 0o600))
+        os.chown(self.d, 4322, 4322)
+        nueva_clave(self.d / "nuevo.json", "otro")
+        self.assertEqual((self.d / "nuevo.json").stat().st_uid, 4322)
+
+    def test_env_al_lado_de_la_configuracion(self):
+        from vd_servidor.__main__ import leer_env
+        os.environ["VD_YA_KEY"] = "puesta"
+        (self.d / ".env").write_text('# nota\nVD_A_KEY=abc=1\nVD_B_KEY="x y"\nVD_YA_KEY=otra\n\nroto\n')
+        try:
+            leer_env(self.d / ".env"); leer_env(self.d / "no_existe")
+            self.assertEqual([os.environ.get(k) for k in ("VD_A_KEY", "VD_B_KEY", "VD_YA_KEY")], ["abc=1", "x y", "puesta"])
+        finally:
+            for k in ("VD_A_KEY", "VD_B_KEY", "VD_YA_KEY"):
+                os.environ.pop(k, None)
 
     @unittest.skipIf(os.name != "posix", "permisos de Linux")
     def test_no_arranca_si_las_claves_estan_a_la_vista(self):

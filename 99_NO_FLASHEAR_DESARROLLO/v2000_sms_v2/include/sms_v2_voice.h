@@ -62,7 +62,7 @@ typedef enum {
 #define SMSV2_VOICE_NET_DS   6000u /* 10 min esperando señal, con el audio guardado, antes de preguntar */
 #define VOICE_ST_GRABA  1u         /* status(): el microfono sigue abierto */
 #define VOICE_ST_AVANZA 2u         /* status(): el servidor dio señales de vida desde la ultima vez */
-#define SMSV2_VOICE_TEXT_MAX 1600u /* ~2 min de habla; lo que no entra en un SMS queda en espera */
+#define SMSV2_VOICE_TEXT_MAX 3200u /* un dictado entero (2 min hablando rapido: 2.400 letras) mas lo que quedo en espera */
 
 /* Contrato del backend: todas las funciones son no bloqueantes. */
 typedef struct {
@@ -73,7 +73,7 @@ typedef struct {
     uint8  (*status)(void);      /* VOICE_ST_*: el microfono puede cerrarse solo (memoria llena, falla) */
     uint8  (*level)(void);       /* 0..7 para el vumetro */
     uint8  (*stop)(void);        /* corta la grabacion y pide el texto (asincrono) */
-    uint8  (*poll)(wchar *out, uint16 cap, uint16 *len_out); /* VOICE_POLL_* */
+    uint8  (*poll)(const wchar **txt, uint16 *len); /* VOICE_POLL_*; con DONE, *txt vale hasta cancel() */
     uint8  (*progress)(void);    /* 0..100 % enviado, VOICE_PROGRESS_SERVER o _NO_NET */
     uint8  (*last_error)(void);  /* SmsV2VoiceErr */
     uint8  (*retry)(void);       /* reenvia el MISMO audio; 0 si no hay audio guardado */

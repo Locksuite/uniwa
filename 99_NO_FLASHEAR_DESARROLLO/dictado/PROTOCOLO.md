@@ -79,7 +79,7 @@ Del servidor:
 | `86` | ERROR | `codigo` u8, `reintentable` u8 |
 | `87` | PONG | |
 
-Un texto de más de 640 letras va en varios RESULT seguidos, en orden, hasta 1600 letras en total. Si se corta a la mitad, en la conexión siguiente se manda de nuevo desde la parte 0.
+Un texto de más de 640 letras va en varios RESULT seguidos, en orden, hasta 2600 letras en total. Si se corta a la mitad, en la conexión siguiente se manda de nuevo desde la parte 0.
 
 Errores: 1 no se escuchó voz, 2 ningún motor contestó, 3 pedido inválido, 4 el CRC no coincide.
 

@@ -1,14 +1,17 @@
 """El cliente C real contra el servidor real por TCP, con una red que falla de todas las formas utiles."""
 import asyncio
+import contextlib
 import io
 import json
 import tempfile
 import time
 import unittest
+import unittest.mock
 import urllib.request
 import wave
 from pathlib import Path
 
+import aiohttp
 import numpy as np
 
 import comun
@@ -122,8 +125,8 @@ class Red(unittest.IsolatedAsyncioTestCase):
                                           audio.adpcm_a_pcm((comun.carpeta() / "sw").read_bytes(), len(x)))
 
     async def test_texto_largo_en_partes_aunque_se_corte_en_el_medio(self):
-        largo = " ".join(f"palabra{i} niñez" for i in range(95))[:1590] + " ¡fin!"
-        self.assertGreater(len(largo), 1500)
+        largo = " ".join(f"palabra{i} niñez" for i in range(160))[:2590] + " ¡fin!"
+        self.assertGreater(len(largo), 2400)
         async with MotorFalso(("ok", largo)) as f, Arnes(http(f)) as s:
             x, turno = voz_falsa(90.0), asyncio.Semaphore(2)     # acelerado: mas de dos a la vez no llegan a tiempo
 
@@ -220,7 +223,7 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
         planes = {"500": ("http", 500), "429": ("http", 429, {"Retry-After": "120"}), "401": ("http", 401),
                   "lento": ("tarda", 5, "tarde"), "basura": ("basura",), "corte": ("corta",), "vacio": ("ok", ""),
                   "invento": ("ok", "Subtítulos realizados por la comunidad de Amara.org"),
-                  "bucle": ("ok", "no no no no no no no no no no no no no no")}
+                  "bucle": ("ok", "no " * 30)}
         for nombre, plan in planes.items():
             async with MotorFalso(plan) as f1, MotorFalso(("ok", BIEN)) as f2:
                 m1 = http(f1, "uno")
@@ -276,6 +279,94 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((cod, d["estado"]), (503, "caido"))
             self.assertNotIn(PSK.hex(), json.dumps(d))
 
+    async def test_salud_dice_que_falta(self):
+        """Con el motor principal sin clave el dictado anda, pero no con la precision esperada: que se vea."""
+        async def ver(s):
+            async with aiohttp.ClientSession() as c, c.get(f"http://127.0.0.1:{s._web.addresses[0][1]}/salud") as r:
+                return await r.json()
+
+        async def listo(m):
+            for _ in range(200):
+                if m.listo:
+                    return
+                await asyncio.sleep(0.02)
+        async with MotorFalso(("http", 401)) as f:
+            l = MotorLocal("local", "falso", opciones={"texto": BIEN})
+            async with Arnes(MotorHTTP("groq", f.url, "m", clave_env="VD_FALTA_KEY"), l) as s:
+                await listo(l)
+                d = await ver(s)
+                self.assertEqual((d["estado"], d["avisos"]), ("degradado", ["groq: falta la variable VD_FALTA_KEY"]))
+            l = MotorLocal("local", "falso", opciones={"texto": BIEN})
+            async with Arnes(http(f, "groq"), l) as s:
+                await listo(l)
+                d = await ver(s)
+                self.assertEqual((d["estado"], d["avisos"]), ("bien", []))
+                self.assertEqual((await dictar(voz_falsa(0.6), s.puerto))["texto"], BIEN)
+                d = await ver(s)
+                self.assertEqual((d["estado"], d["avisos"]), ("degradado", ["groq: 401"]), "clave mala")
+
+    async def test_un_pedido_que_ya_no_espera_nadie_no_ocupa_al_modelo(self):
+        l = MotorLocal("local", "falso", opciones={"texto": BIEN, "tarda": 0.3})
+        await l.iniciar()
+        try:
+            a = audio.Audio(voz_falsa(0.5), 16000)
+            ts = [asyncio.create_task(l.transcribir(a, "es", "")) for _ in range(6)]
+            await asyncio.sleep(0.1)
+            for t in ts[:5]:
+                t.cancel()
+            t0 = time.monotonic()
+            self.assertEqual(await ts[5], BIEN)
+            self.assertLess(time.monotonic() - t0, 0.9, "se salteo a los abandonados")
+        finally:
+            await l.cerrar()
+
+    async def test_el_modelo_que_se_cae_solo_se_repone_sin_esperar_un_dictado(self):
+        l = MotorLocal("local", "falso", opciones={"texto": BIEN})
+        real = asyncio.sleep
+        async with Arnes(l):
+            while not l.listo:
+                await real(0.02)
+            with unittest.mock.patch("vd_servidor.motores.asyncio.sleep", lambda s: real(min(s, 0.05))):
+                viejo = l._p
+                viejo.kill()
+                await viejo.wait()
+                self.assertFalse(l.listo)
+                for _ in range(150):
+                    if l.listo:
+                        break
+                    await real(0.02)
+            self.assertTrue(l.listo and l._p is not viejo)
+
+    async def test_si_el_servidor_se_cuelga_el_proceso_termina(self):
+        """Docker reinicia lo que se cae, no lo que se cuelga."""
+        codigos = []
+        async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f)) as s:
+            t = s.cuidar_pulso(plazo=0.3, cada=0.05, salir=codigos.append)
+            for _ in range(8):
+                s.pulso = time.monotonic()
+                await asyncio.sleep(0.05)
+            self.assertEqual(codigos, [])
+            time.sleep(0.6)                          # el lazo trabado
+            t.join(1)
+            self.assertEqual(codigos, [70])
+
+    async def test_evaluar_espera_el_limite_y_no_descarta_al_motor(self):
+        d = comun.carpeta() / "voz"
+        d.mkdir(exist_ok=True)
+        for i in range(3):
+            (d / f"{i}.wav").write_bytes(audio.Audio(voz_falsa(0.6, semilla=i, rate=48000), 48000).wav())
+            (d / f"{i}.txt").write_text("Llegás a las 8, yo salgo ahora")
+        from vd_servidor import evaluar
+        from vd_servidor.__main__ import nueva_clave
+        async with MotorFalso(("ok", BIEN), ("http", 429, {"Retry-After": "0.1"}), ("ok", BIEN)) as f:
+            nueva_clave(d / "telefonos.json", "x")
+            (d / "c.toml").write_text(f'[[motor]]\ntipo="http"\nnombre="nube"\nurl="{f.url}"\nmodelo="m"')
+            sal = io.StringIO()
+            with contextlib.redirect_stdout(sal), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(await evaluar.evaluar(d / "c.toml", d), 0)
+            self.assertRegex(sal.getvalue(), r"nube +error +0\.0 %")
+            self.assertEqual(len(pcm_de(f.pedidos[0]["wav"])), 9600, "llego a 16 kHz")
+
     async def test_no_se_registra_ni_texto_ni_audio(self):
         with self.assertLogs("vd", "INFO") as c:
             async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f)) as s:
@@ -307,6 +398,17 @@ class Abuso(unittest.IsolatedAsyncioTestCase):
             r2, w = await asyncio.open_connection("127.0.0.1", s.puerto)
             self.assertEqual(await asyncio.wait_for(r2.read(), 1), b"")
             w.close()
+
+    async def test_conexiones_mudas_no_dejan_afuera_al_telefono(self):
+        async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f), conexiones_max=6, conexiones_por_ip=1000) as s:
+            cs = [await asyncio.open_connection("127.0.0.1", s.puerto) for _ in range(20)]
+            await asyncio.sleep(0.05)
+            self.assertLessEqual(s.abiertas, 7)
+            self.assertEqual((await dictar(voz_falsa(0.6), s.puerto))["texto"], BIEN)
+            for _, w in cs:
+                w.close()
+            await asyncio.sleep(0.1)
+            self.assertEqual((s.abiertas, len(s.sin_clave)), (0, 0))
 
 
 if __name__ == "__main__":

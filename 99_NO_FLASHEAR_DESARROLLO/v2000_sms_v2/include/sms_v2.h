@@ -405,7 +405,6 @@ typedef struct {
     uint16 voice_text_off;  /* parte ya insertada; el resto se carga despues de enviar */
     char   voice_rest_key[SMSV2_KEY_MAX]; /* conversacion a la que pertenece el resto */
     wchar  voice_text[SMSV2_VOICE_TEXT_MAX];
-    wchar  voice_in[SMSV2_VOICE_TEXT_MAX];   /* texto recien llegado del backend */
     wchar  scratch_w[SMSV2_MAX_MSG_CHARS];
     wchar  scratch_w2[SMSV2_MAX_MSG_CHARS];
     /* Buffers de dibujo en heap (antes en pila: cadena thread_win_proc llegaba a ~1.4 KB) */

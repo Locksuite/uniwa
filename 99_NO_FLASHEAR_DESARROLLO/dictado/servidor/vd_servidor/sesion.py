@@ -12,7 +12,7 @@ from .cripto import CLARO_MAX, MAGIA, REG_MAX, Canal, RegistroInvalido, claves_s
 M_START, M_AUDIO, M_FIN, M_CANCEL, M_GOT, M_PING = range(1, 7)
 M_READY, M_START_OK, M_ACK, M_ESTADO, M_RESULT, M_ERROR, M_PONG = range(0x81, 0x88)
 E_SIN_VOZ, E_MOTORES, E_PROTOCOLO, E_CRC = 1, 2, 3, 4
-TEXTO_MAX = 1600            # letras UTF-16 en total, igual que VD_TEXTO_MAX del telefono
+TEXTO_MAX = 2600            # letras UTF-16 en total, igual que VD_TEXTO_MAX del telefono
 PARTE_MAX = 640
 
 RECIBIENDO, COMPLETO, HECHO, SIN_VOZ = "recibiendo", "completo", "hecho", "sin_voz"

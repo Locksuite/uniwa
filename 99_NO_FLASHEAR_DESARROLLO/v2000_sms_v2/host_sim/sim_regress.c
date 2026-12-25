@@ -621,16 +621,16 @@ static void t_v_central_long_never_sends_twice(void) {
     CHECK(host_sent_count() == 1 && host_top_win() == WIN_SMSV2_THREAD, "central larga con texto = un solo envio (%d)", host_sent_count());
 }
 static void t_v_overflow(void) {
-    char big[1400]; int n = 0, w = 0;
-    while (n < 800) n += sprintf(big + n, "%spalabra%d", n ? " " : "", w++);
+    char big[2700]; int n = 0, w = 0;
+    while (n < 2500) n += sprintf(big + n, "%spalabra%d", n ? " " : "", w++);
     host_voice_script(big, 3, 0, 0);
     open_chat(ANA);
     KD(WEB); host_tick(1000); KD(WEB); host_tick(1500);
     CHECK(strlen(reply_text()) <= 319 && strlen(reply_text()) > 250, "primer tramo de %u letras", (unsigned)strlen(reply_text()));
     CHECK(sms_v2_voice_rest_len(RT(), ANA) > 0, "queda resto en espera");
     shot("v06_falta_enviar");
-    char all[1600] = ""; int guard = 0;
-    while (reply_text()[0] && guard++ < 8) { host_set_now(host_now() + 2); KD(WEB); }
+    char all[2800] = ""; int guard = 0;
+    while (reply_text()[0] && guard++ < 14) { host_set_now(host_now() + 2); KD(WEB); }
     for (int i = 0; i < host_sent_count(); i++) { if (i) strcat(all, " "); strcat(all, host_sent_body(i)); }
     CHECK(!strcmp(all, big), "la suma de los %d SMS es el dictado completo (%u de %u letras)", host_sent_count(), (unsigned)strlen(all), (unsigned)strlen(big));
 }
@@ -954,6 +954,34 @@ static void t_borrar_ajeno(void) {
     CHECK(host_deleted_count() == 0, "no se borro nada mas");
 }
 /* 45. 1500 mensajes: el tiempo no crece con el cuadrado */
+/* 46. A un SMS largo le falta una parte: se dice donde, en vez de pegar lo de antes con lo de despues */
+static const char *cuerpo(int k) { static char u[2000]; const SmsV2Msg *m = &RT()->msgs[k]; int o = 0;
+    for (int i = 0; i < m->body_len; i++) { uint16 c = m->body[i]; if (c < 0x80) u[o++] = (char)c; else { u[o++] = (char)(0xC0 | (c >> 6)); u[o++] = (char)(0x80 | (c & 63)); } }
+    u[o] = 0; return u; }
+static void t_falta_parte(void) {
+    char t[460]; for (int i = 0; i < 153; i++) { t[i] = 'a'; t[153 + i] = 'b'; t[306 + i] = 'c'; } t[459] = 0;
+    for (int f = 0; f < 4; f++) {
+        int id = add("1155550001", 1, 0, 0, T(24, 12, f), t);
+        if (f < 3) host_db_perder_parte(id, f);
+    }
+    int dos = add("1155550001", 1, 0, 0, T(24, 12, 9), "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd");
+    host_db_perder_parte(dos, 1);
+    host_key(MSG_SMSV2_REFRESH); open_chat(ANA);
+    SmsV2Runtime *rt = RT(); int k = rt->msg_count - 5;
+    CHECK(!strncmp(cuerpo(k), "[falta una parte] bbb", 21), "la primera: %.30s", cuerpo(k));
+    CHECK(strstr(cuerpo(k + 1), "aaa [falta una parte] ccc") != NULL, "la del medio");
+    const char *u = cuerpo(k + 2); CHECK(strlen(u) == 324 && !strcmp(u + 306, " [falta una parte]"), "la ultima: %u", (unsigned)strlen(u));
+    CHECK(!strcmp(cuerpo(k + 3), t) && rt->msgs[k + 3].part_count == 3, "completo, sin avisos");
+    CHECK(strstr(cuerpo(k + 4), "ddd [falta una parte]") != NULL, "de dos partes llego una");
+    shot("r46_falta_parte");
+}
+/* 47. Codificaciones raras: avisos de casilla de voz y clase de mensaje */
+static void t_dcs(void) {
+    static const struct { uint8 dcs; const char *t; } k[] = { { 0xC8, "Tiene 1 mensaje de voz" }, { 0xD8, "Tiene 2 mensajes de voz" }, { 0xE8, "Tenés 3 mensajes, señor Ñandú" }, { 0xF1, "clase 1" }, { 0x11, "flash" }, { 0x18, "Aviso ú" } };
+    for (int i = 0; i < 6; i++) host_db_dcs(add("1155550001", 1, 0, 0, T(24, 12, i), k[i].t), k[i].dcs);
+    host_key(MSG_SMSV2_REFRESH); open_chat(ANA);
+    for (int i = 0; i < 6; i++) CHECK(!strcmp(cuerpo(RT()->msg_count - 6 + i), k[i].t), "DCS %02X: '%s'", k[i].dcs, cuerpo(RT()->msg_count - 6 + i));
+}
 static void t_recorridos(void) {
     for (int i = 0; i < 1400; i++) { char num[16]; snprintf(num, sizeof(num), "11333300%02d", i % 40); add(num, 1, i % 50 == 0, 0, T(1 + i / 60, 6, i % 60), "lleno"); }
     host_key(MSG_SMSV2_REFRESH);
@@ -1019,6 +1047,8 @@ static const Test k_tests[] = {
     { "43 conversacion tapada no marca leido", t_tapado_no_lee, 1 },
     { "44 no borrar un registro reutilizado", t_borrar_ajeno, 1 },
     { "45 recorridos con 1400 mensajes", t_recorridos, 1 },
+    { "46 falta una parte", t_falta_parte, 0 },
+    { "47 codificaciones", t_dcs, 0 },
 #if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_SIMULATED
     { "V1 dictar con la caja vacia", t_v_direct, 0 },
     { "V2 mantener # agrega", t_v_long_hash, 0 },

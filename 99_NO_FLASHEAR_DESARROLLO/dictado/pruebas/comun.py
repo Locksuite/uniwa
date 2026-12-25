@@ -3,6 +3,7 @@ import asyncio
 import ctypes
 import json
 import os
+import socket
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,13 @@ import numpy as np
 from aiohttp import web
 
 AQUI = Path(__file__).resolve().parent
+
+
+def puerto_libre() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
 VOZ = AQUI.parent.parent / "v2000_sms_v2" / "src" / "voz"
 sys.path.insert(0, str(AQUI.parent / "servidor"))
 CFLAGS = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{VOZ}", f"-I{AQUI}"]

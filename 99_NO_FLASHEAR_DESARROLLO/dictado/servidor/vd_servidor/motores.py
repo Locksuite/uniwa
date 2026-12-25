@@ -28,7 +28,7 @@ class MotorError(Exception):
     def __init__(self, motivo: str, espera: float | None = None, cuota: bool = False):
         super().__init__(motivo)
         self.espera = espera      # segundos que pidio el servicio (Retry-After)
-        self.cuota = cuota
+        self.cuota = cuota        # 429: el servicio anda, pero no hoy, no tanto
 
 
 class SinVoz(Exception):
@@ -56,6 +56,7 @@ class Cortacircuitos:
         self.aperturas = 0
         self.abierto_hasta = 0.0
         self.probando = False
+        self.lentas = 0
 
     @property
     def estado(self) -> str:
@@ -76,7 +77,7 @@ class Cortacircuitos:
             self.probando = True
 
     def bien(self) -> None:
-        self.seguidas = self.aperturas = 0
+        self.seguidas = self.aperturas = self.lentas = 0
         self.abierto_hasta = 0.0
         self.probando = False
 
@@ -92,13 +93,22 @@ class Cortacircuitos:
             self.abierto_hasta = max(self.abierto_hasta, self.reloj() + d)
 
     def soltar(self) -> None:
-        """El pedido se cancelo porque gano otro motor: ni bien ni mal."""
+        """El pedido se cancelo antes de tiempo: ni bien ni mal."""
+        self.probando = False
+
+    def lento(self) -> None:
+        """Se le dio la ventaja y gano otro. Una vez no es nada; tres seguidas es un servicio colgado, y sin
+        esto cada dictado esperaria de nuevo la ventaja completa."""
+        self.lentas += 1
+        if self.probando or self.lentas >= 3:
+            self.mal(espera=min(self.tope, 30.0 * 2 ** min(self.aperturas, 4)))
         self.probando = False
 
 
 # ---------------------------------------------------------------- motores
 class Motor:
     piso = False
+    listo = True
 
     def __init__(self, nombre: str, plazo: float = 12.0, usd_por_hora: float = 0.0, presupuesto_usd_mes: float = 0.0,
                  minimo_s: float = 0.0, corta: Cortacircuitos | None = None):
@@ -201,15 +211,40 @@ class MotorLocal(Motor):
         self._p: asyncio.subprocess.Process | None = None
         self._cola = asyncio.Lock()
         self.reinicios = 0
-        self.listo = False
+        self._cargado = False
         self._tareas: set[asyncio.Task] = set()
+
+    @property
+    def listo(self) -> bool:
+        return self._cargado and self._p is not None and self._p.returncode is None
 
     def plazo_para(self, a: Audio) -> float:
         return self.plazo + a.segundos * self.factor
 
     async def iniciar(self) -> None:
         async with self._cola:
-            await self._levantar()
+            if not self.listo:
+                await self._levantar()
+
+    async def vigilar(self) -> None:
+        """Lo carga al arrancar y lo vuelve a cargar cuando se cae, aunque nadie este dictando."""
+        espera = 5.0
+        while True:
+            t0 = time.monotonic()
+            try:
+                await self.iniciar()
+                log.info("motor local %s listo", self.nombre)
+                if self._p is not None:
+                    await self._p.wait()
+                self.ultimo_error = "se cayo el modelo local"
+                if time.monotonic() - t0 > 600:
+                    espera = 5.0
+                    continue                         # venia andando bien: reponerlo ya
+            except MotorError as e:
+                self.ultimo_error = str(e)
+            log.error("motor %s: %s; lo cargo de nuevo en %.0f s", self.nombre, self.ultimo_error, espera)
+            await asyncio.sleep(espera)
+            espera = min(espera * 2, 600.0)
 
     async def _levantar(self) -> None:
         await self._matar()
@@ -227,10 +262,10 @@ class MotorLocal(Motor):
         if not r.get("ok"):
             await self._matar()
             raise MotorError("el modelo local no arranco: " + str(r.get("error"))[:200])
-        self.listo = True
+        self._cargado = True
 
     async def _matar(self) -> None:
-        p, self._p, self.listo = self._p, None, False
+        p, self._p, self._cargado = self._p, None, False
         if p and p.returncode is None:
             p.kill()
             await p.wait()
@@ -254,30 +289,38 @@ class MotorLocal(Motor):
     async def transcribir(self, a: Audio, idioma: str, pista: str) -> str:
         # Si gana otro motor o vence el plazo, el pedido termina solo en segundo plano: matar el proceso
         # obligaria a recargar el modelo (muchos segundos) justo antes del proximo dictado.
-        t = asyncio.create_task(self._trabajo(a, {"idioma": idioma, "pista": pista}))
+        # Si todavia estaba en la cola ya no le sirve a nadie: no hacer esperar por el a los que siguen.
+        pedido = {"vivo": True}
+        t = asyncio.create_task(self._trabajo(a, {"idioma": idioma, "pista": pista}, pedido))
         self._tareas.add(t)
         t.add_done_callback(self._listo_en_segundo_plano)
-        return await asyncio.shield(t)
+        try:
+            return await asyncio.shield(t)
+        except asyncio.CancelledError:
+            pedido["vivo"] = False
+            raise
 
     def _listo_en_segundo_plano(self, t: asyncio.Task) -> None:
         self._tareas.discard(t)
         if not t.cancelled():
             t.exception()                            # ya lo informo quien esperaba
 
-    async def _trabajo(self, a: Audio, cab: dict) -> str:
+    async def _trabajo(self, a: Audio, cab: dict, pedido: dict) -> str:
+        cuerpo = (await asyncio.to_thread(a.a_16k)).astype("<i2").tobytes()
         async with self._cola:                       # un dictado por vez: el modelo usa todos los nucleos
             for intento in (1, 2):
+                if not pedido["vivo"]:
+                    return ""
                 try:
                     if self._p is None or self._p.returncode is not None:
                         self.reinicios += 1
                         await self._levantar()
-                    r = await asyncio.wait_for(
-                        self._ida_y_vuelta(cab, a.a_16k().astype("<i2").tobytes()), self.plazo_para(a))
+                    r = await asyncio.wait_for(self._ida_y_vuelta(cab, cuerpo), self.plazo_para(a))
                     if r.get("ok"):
                         return str(r.get("texto", ""))
                     raise MotorError(str(r.get("error"))[:200])
                 except (asyncio.TimeoutError, OSError, EOFError, ValueError) as e:
-                    await self._matar()              # trabado o caido: proceso nuevo
+                    await self._matar()              # trabado o caido: proceso nuevo (vigilar lo repone)
                     if intento == 2:
                         raise MotorError(f"el modelo local fallo dos veces ({type(e).__name__})") from e
         raise MotorError("inalcanzable")
@@ -330,18 +373,26 @@ class Cadena:
     ventaja: float = 2.5        # si el primero no contesto en esto, larga el siguiente en paralelo
     cortesia: float = 0.6       # si contesto uno de menor orden, espera esto al mejor antes de usarlo
     gasto: Gasto = field(default_factory=lambda: Gasto(None))
+    faltan: dict = field(default_factory=dict)   # motores de la configuracion que no se pueden usar: nombre -> por que
+    _principal: str = ""
     _fondo: list = field(default_factory=list, repr=False)
 
+    @property
+    def principal(self) -> str:
+        return self._principal or (self.motores[0].nombre if self.motores else "")
+
     async def iniciar(self) -> None:
+        self._principal = self.principal
         vivos = []
         for m in self.motores:
             if m.piso:                 # cargar el modelo tarda: el servidor atiende desde ya con los demas
-                self._fondo.append(asyncio.create_task(self._iniciar_piso(m)))
+                self._fondo.append(asyncio.create_task(m.vigilar() if isinstance(m, MotorLocal) else m.iniciar()))
             else:
                 try:
                     await m.iniciar()
                 except MotorError as e:
                     log.error("motor %s fuera de la lista: %s", m.nombre, e)
+                    self.faltan[m.nombre] = str(e)
                     continue
             vivos.append(m)
         self.motores = vivos
@@ -350,19 +401,6 @@ class Cadena:
         if not any(m.piso for m in vivos):
             log.warning("no hay motor local: si fallan los de internet no hay dictado")
 
-    async def _iniciar_piso(self, m: Motor) -> None:
-        espera = 5.0
-        while True:
-            try:
-                await m.iniciar()
-                log.info("motor local %s listo", m.nombre)
-                return
-            except MotorError as e:
-                m.ultimo_error = str(e)
-                log.error("motor %s: %s; reintento en %.0f s", m.nombre, e, espera)
-            await asyncio.sleep(espera)
-            espera = min(espera * 2, 600.0)
-
     async def cerrar(self) -> None:
         for t in self._fondo:
             t.cancel()
@@ -370,20 +408,30 @@ class Cadena:
         await asyncio.gather(*(m.cerrar() for m in self.motores), return_exceptions=True)
 
     def _orden(self) -> list[Motor]:
-        si = [m for m in self.motores if (m.piso or m.corta.permite()) and self.gasto.alcanza(m)]
-        # Todo cortado: mejor probar igual que no intentar
-        return si or [m for m in self.motores if self.gasto.alcanza(m)] or list(self.motores)
+        # El tope de gasto lo puso el dueño: no se pasa ni aunque sea lo unico que queda.
+        pagos = [m for m in self.motores if self.gasto.alcanza(m)]
+        si = [m for m in pagos if m.listo and (m.piso or m.corta.permite())]
+        # Todo cortado: mejor probar igual que no intentar. Un local que todavia carga va ultimo.
+        return si or sorted(pagos, key=lambda m: not m.listo)
 
     async def _uno(self, m: Motor, a: Audio, voz: float, idioma: str, pista: str) -> Resultado:
         t0 = time.monotonic()
         m.corta.tomar()
         try:
-            self.gasto.sumar(m, a)
             crudo = await asyncio.wait_for(m.transcribir(a, idioma, pista), m.plazo_para(a))
+            self.gasto.sumar(m, a)                   # un pedido rechazado no se cobra; uno sin respuesta, quizas
         except asyncio.CancelledError:
-            m.corta.soltar()
+            self.gasto.sumar(m, a)
+            if time.monotonic() - t0 >= self.ventaja_para(a):
+                m.corta.lento()
+                if m.corta.estado == "abierto":
+                    m.ultimo_error = "tarda demasiado"
+                    log.warning("motor=%s lo salteo un rato: %s", m.nombre, m.ultimo_error)
+            else:
+                m.corta.soltar()
             raise
         except asyncio.TimeoutError as e:
+            self.gasto.sumar(m, a)
             self._falla(m, "sin respuesta a tiempo", None)
             raise MotorError("sin respuesta a tiempo") from e
         except MotorError as e:
@@ -396,10 +444,10 @@ class Cadena:
         m.corta.bien()                               # contesto: el servicio anda, aunque el texto no sirva
         m.ok += 1
         ms = int((time.monotonic() - t0) * 1000)
-        mot = texto.motivo_rechazo(crudo, a.segundos, voz)
+        mot = texto.motivo_rechazo(crudo, a.segundos, voz, pista)
         if mot:
             log.info("motor=%s ms=%d descartado: %s", m.nombre, ms, mot)
-            raise _Dudoso(mot)
+            raise _Dudoso(mot, Resultado(texto.limpiar(crudo), m.nombre, ms) if mot == texto.POCO else None)
         return Resultado(texto.limpiar(crudo), m.nombre, ms)
 
     @staticmethod
@@ -409,8 +457,13 @@ class Cadena:
         m.corta.mal(espera)
         log.warning("motor=%s fallo: %s", m.nombre, motivo)
 
+    def ventaja_para(self, a: Audio) -> float:
+        return self.ventaja + a.segundos * 0.02      # dos minutos de audio son 4 MB para subir
+
     async def transcribir(self, a: Audio, voz: float, idioma: str = "es", pista: str = "") -> Resultado:
         orden = self._orden()
+        ventaja = self.ventaja_para(a)
+        respaldo: Resultado | None = None
         tareas: dict[asyncio.Task, int] = {}
         sig, dudosos, fallas = 0, 0, 0
         mejor: tuple[int, Resultado] | None = None
@@ -428,7 +481,7 @@ class Cadena:
                     if espera <= 0 or not any(i < mejor[0] for i in tareas.values()):
                         return mejor[1]
                 elif sig < len(orden):
-                    espera = max(0.0, lanzado + self.ventaja - time.monotonic())
+                    espera = max(0.0, lanzado + ventaja - time.monotonic())
                 else:
                     espera = None
                 hechas, _ = await asyncio.wait(tareas, timeout=espera, return_when=asyncio.FIRST_COMPLETED)
@@ -444,6 +497,9 @@ class Cadena:
                         fallo = True
                         dudosos += isinstance(e, _Dudoso)
                         fallas += not isinstance(e, _Dudoso)
+                        r = getattr(e, "util", None)
+                        if r and (respaldo is None or len(r.texto) > len(respaldo.texto)):
+                            respaldo = r
                 if mejor is None and sig < len(orden) and (fallo or not hechas):
                     tareas[asyncio.create_task(self._uno(orden[sig], a, voz, idioma, pista))] = sig
                     sig += 1
@@ -453,6 +509,8 @@ class Cadena:
                 t.cancel()
             if tareas:
                 await asyncio.gather(*tareas, return_exceptions=True)
+        if respaldo:
+            return respaldo
         if dudosos and not fallas:
             raise SinVoz("ningun motor entendio palabras")
         if dudosos and voz < 0.6:
@@ -461,7 +519,9 @@ class Cadena:
 
 
 class _Dudoso(MotorError):
-    pass
+    def __init__(self, motivo: str, util: Resultado | None = None):
+        super().__init__(motivo)
+        self.util = util
 
 
 def crear(d: dict) -> Motor:

@@ -544,22 +544,17 @@ static uint8 b_stop(void) {
     return 0u;
 }
 
-static uint8 b_poll(wchar *out, uint16 cap, uint16 *len) {
+static uint8 b_poll(const wchar **txt, uint16 *len) {
     SmsV2Runtime *rt = sms_v2_rt();
     VoiceRed *r = red();
-    if (len) *len = 0u;
+    *txt = PNULL; *len = 0u;
     if (!r) return VOICE_POLL_ERROR;
     uint8 e = vd_state(&r->c);
     if (e == VD_LISTO) {
         uint32 n = 0u;
-        const uint16 *t = vd_text(&r->c, &n);
-        if (cap == 0u) return VOICE_POLL_ERROR;
-        if (n > cap - 1u) n = cap - 1u;
-        for (uint32 i = 0u; i < n; i++) out[i] = t[i];
-        out[n] = 0u;
-        if (len) *len = (uint16)n;
+        *txt = (const wchar *)vd_text(&r->c, &n);
+        *len = (uint16)n;
         vd_step(&r->c); /* avisar al servidor que ya puede borrarlo */
-        soltar(rt);
         return VOICE_POLL_DONE;
     }
     if (e != VD_ERROR) return VOICE_POLL_WAIT;

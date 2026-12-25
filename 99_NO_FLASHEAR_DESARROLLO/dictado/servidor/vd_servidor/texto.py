@@ -4,12 +4,16 @@ import re
 import unicodedata
 
 # Frases que Whisper inventa con silencio o ruido (vienen de subtitulos de su entrenamiento).
-# SIEMPRE: nadie dicta esto en un SMS, se borra aunque aparezca pegado a texto bueno.
+# SIEMPRE: solo lo que lleva la firma de amara.org, que nadie dicta. Se borra aunque aparezca pegado a texto bueno.
 _SIEMPRE = [
-    r"subt[ií]tulos?\s+(?:realizados?|creados?|hechos?|por|de|en)\b[^.!?\n]*(?:amara\.org|comunidad|zeoranger|aitor)[^.!?\n]*[.!?]?(?:org)?",
+    r"subt[ií]tulos?\b[^.!?\n]{0,80}\bamara\.org[.!?]?",
     r"(?:www\.)?amara\.org",
-    r"m[aá]s informaci[oó]n\s+(?:en\s+)?www\.[a-z.]+",
-    r"subtitles?\s+by[^.!?\n]*[.!?]?",
+]
+# TODO EL TEXTO es una de estas: se descarta. Adentro de un mensaje mas largo puede ser cierto y se deja.
+_ENTERAS = [
+    r"subt[ií]tulos?\s+(?:realizados?|creados?|hechos?|por|de|en)\b.{0,60}(?:comunidad|zeoranger|aitor).{0,40}",
+    r"m[aá]s informaci[oó]n\s+(?:en\s+)?www\.\S+",
+    r"subtitles?\s+by\b.{0,60}",
 ]
 # SOLO SI ES TODO EL TEXTO y duro mucho menos de lo que se tarda en decirlo.
 _SOLAS = {
@@ -18,6 +22,7 @@ _SOLAS = {
     "nos vemos en el proximo video", "musica", "aplausos", "thank you", "thanks for watching",
 }
 _RE_SIEMPRE = [re.compile(p, re.I) for p in _SIEMPRE]
+_RE_ENTERAS = [re.compile(p, re.I) for p in _ENTERAS]
 _RE_MARCAS = re.compile(r"[\[(*♪][^\])*♪]{0,40}[\])*♪]")
 _MARCAS = {"musica", "música", "risas", "aplausos", "silencio", "inaudible", "ruido", "music", "applause", "laughter",
            "blank_audio", "tos", "suspiro", "sonido", "ininteligible"}
@@ -43,7 +48,7 @@ def _sin_marcas(t: str) -> str:
     return _RE_MARCAS.sub(f, t)
 
 
-def limpiar(t: str, maximo: int = 1600) -> str:
+def limpiar(t: str, maximo: int = 2600) -> str:
     t = unicodedata.normalize("NFC", t[:_TOPE])
     for a, b in _CAMBIOS.items():
         t = t.replace(a, b)
@@ -63,19 +68,47 @@ def limpiar(t: str, maximo: int = 1600) -> str:
     return t
 
 
+_NUMEROS = {"cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"}
+
+
 def _bucle(palabras: list[str]) -> bool:
-    """Un modelo trabado repite lo mismo: algun grupo de 1 a 8 palabras 5 o mas veces seguidas."""
+    """Un modelo trabado repite lo mismo: algun grupo de 1 a 8 palabras 5 o mas veces seguidas. Un CBU dictado
+    cifra por cifra ("cero cero cero...") o una risa ("ja ja ja...") tambien repiten: necesitan muchas mas."""
     n = len(palabras)
     for g in range(1, 9):
-        veces = 5 if g > 1 else 7
-        for i in range(0, n - g * veces + 1):
+        for i in range(0, n - g * 5 + 1):
             base = palabras[i:i + g]
-            if all(palabras[i + k * g:i + (k + 1) * g] == base for k in range(1, veces)):
+            if all(x.isdigit() or x in _NUMEROS for x in base):
+                veces = 25
+            elif g == 1:
+                veces = 15 if len(base[0]) <= 3 else 7
+            else:
+                veces = 5
+            if i + g * veces <= n and all(palabras[i + k * g:i + (k + 1) * g] == base for k in range(1, veces)):
                 return True
     return False
 
 
-def motivo_rechazo(crudo: str, segundos: float, voz: float) -> str | None:
+def _repite_pista(pal: list[str], pista: str) -> bool:
+    """Con ruido, algunos modelos devuelven la pista en vez de lo que se dijo."""
+    pp = _plano(pista).split()
+    if len(pp) < 5 or len(pal) < 5:
+        return False
+    junta = " " + " ".join(pp) + " "
+    if " " + " ".join(pal) + " " in junta:
+        return True
+    return any(" " + " ".join(pal[i:i + 8]) + " " in junta for i in range(len(pal) - 7))
+
+
+def _otro_alfabeto(t: str) -> bool:
+    letras = [c for c in t if c.isalpha()]
+    return len(letras) >= 3 and sum(ord(c) > 0x24F for c in letras) * 3 > len(letras)
+
+
+POCO = "muy poco texto para tanta voz"      # puede ser cierto (ruido de fondo): sirve si nadie dice algo mejor
+
+
+def motivo_rechazo(crudo: str, segundos: float, voz: float, pista: str = "") -> str | None:
     """None = el texto es creible. Si no, por que no: el que llama prueba con otro motor."""
     if len(crudo) > _TOPE:
         return "demasiado texto para ese audio"
@@ -85,9 +118,17 @@ def motivo_rechazo(crudo: str, segundos: float, voz: float) -> str | None:
     p = _plano(limpio)
     if p in _SOLAS and voz < 0.05 * len(p):          # hablando rapido son unas 18 letras por segundo
         return "frase inventada"
+    if any(r.fullmatch(limpio) for r in _RE_ENTERAS):
+        return "frase inventada"
+    if _otro_alfabeto(limpio):
+        return "otro idioma"
     pal = p.split()
     if _bucle(pal):
         return "repeticion"
+    if _repite_pista(pal, pista):
+        return "repite la pista"
     if len(limpio) > 40 and len(limpio) > 32 * max(segundos, 0.5):
         return "demasiado texto para ese audio"
+    if voz >= 6 and len(p) < 1.5 * voz:
+        return POCO
     return None

@@ -1,5 +1,7 @@
 """Mide que motor entiende mejor TU voz: por cada audio.wav hace falta un audio.txt con lo que dijiste."""
+import asyncio
 import re
+import sys
 import time
 import unicodedata
 import wave
@@ -36,6 +38,22 @@ def leer_wav(p: Path) -> Audio:
         return Audio(x.mean(axis=1).astype(np.int16), w.getframerate())
 
 
+async def _pedir(m, a: Audio, cfg) -> tuple[str, float]:
+    """(texto, segundos). Un "limite alcanzado" no es un error del motor: esperar lo que pide y seguir."""
+    for intento in range(4):
+        t = time.monotonic()
+        try:
+            return await asyncio.wait_for(m.transcribir(a, cfg.idioma, cfg.pista), m.plazo_para(a)), time.monotonic() - t
+        except asyncio.TimeoutError as e:
+            raise MotorError("no contesto a tiempo") from e
+        except MotorError as e:
+            if not e.cuota or intento == 3 or (e.espera or 0) > 90:
+                raise
+            print(f"{m.nombre}: limite del servicio, espero {e.espera:.0f} s", file=sys.stderr)
+            await asyncio.sleep(e.espera)
+    raise MotorError("inalcanzable")
+
+
 async def evaluar(ruta_cfg: Path, carpeta: Path) -> int:
     cfg, cadena = leer(ruta_cfg)
     casos = [(w, w.with_suffix(".txt").read_text(encoding="utf-8")) for w in sorted(carpeta.glob("*.wav"))
@@ -47,19 +65,21 @@ async def evaluar(ruta_cfg: Path, carpeta: Path) -> int:
     for m in cadena.motores:
         mal = total = 0
         seg: list[float] = []
+        corte = ""
         try:
             await m.iniciar()
             for w, dicho in casos:
                 a = leer_wav(w)
-                a = Audio(a.a_16k(), 16000)
-                t = time.monotonic()
-                r = limpiar(await m.transcribir(a, cfg.idioma, cfg.pista))
-                seg.append(time.monotonic() - t)
+                crudo, t = await _pedir(m, Audio(a.a_16k(), 16000), cfg)
+                seg.append(t)
                 ref = palabras(dicho)
-                mal += errores(ref, palabras(r)); total += len(ref)
-            print(f"{m.nombre:22s} error {100 * mal / max(total, 1):5.1f} %   demora media {sum(seg) / len(seg):.1f} s")
+                mal += errores(ref, palabras(limpiar(crudo))); total += len(ref)
         except MotorError as e:
-            print(f"{m.nombre:22s} no se pudo probar: {e}")
-        finally:
-            await m.cerrar()
+            corte = str(e)
+        if seg:
+            print(f"{m.nombre:22s} error {100 * mal / max(total, 1):5.1f} %   demora media {sum(seg) / len(seg):.1f} s"
+                  + (f"   (solo {len(seg)} de {len(casos)} audios: {corte})" if corte else ""))
+        else:
+            print(f"{m.nombre:22s} no se pudo probar: {corte}")
+        await m.cerrar()
     return 0

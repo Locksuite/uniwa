@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import socket
+import sys
+import threading
 import time
 from collections import deque
 
@@ -60,6 +62,8 @@ class Servidor:
         self.limite = LimiteIP(cfg.conexiones_por_ip, cfg.fallos_por_ip)
         self.por_device: dict[bytes, deque] = {}
         self.abiertas = 0
+        self.sin_clave: dict[asyncio.StreamWriter, float] = {}      # conexiones que todavia no probaron la clave
+        self.pulso = time.monotonic()
         self.t0 = time.time()
         self.cuenta = {"ok": 0, "sin_voz": 0, "fallidos": 0, "rechazadas": 0}
         self.ultimo_ok = 0.0
@@ -106,8 +110,23 @@ class Servidor:
     async def _mantenimiento(self) -> None:
         while True:
             self.almacen.purgar()
+            self.pulso = time.monotonic()
             avisar_systemd("WATCHDOG=1")       # si el lazo se cuelga, systemd reinicia el servicio
             await asyncio.sleep(10)
+
+    def cuidar_pulso(self, plazo: float = 60.0, cada: float = 5.0, salir=os._exit) -> threading.Thread:
+        """Docker reinicia lo que se cae, no lo que se cuelga: si el lazo no late, terminar el proceso."""
+        def f():
+            while True:
+                time.sleep(cada)
+                if time.monotonic() - self.pulso > plazo:
+                    print("el servidor no responde: termino para que lo reinicien", file=sys.stderr, flush=True)
+                    salir(70)
+                    return
+        self.pulso = time.monotonic()
+        t = threading.Thread(target=f, daemon=True, name="pulso")
+        t.start()
+        return t
 
     # ------------------------------------------------------------ transcripcion
     def _pedir(self, d: Dictado) -> asyncio.Task:
@@ -170,11 +189,21 @@ class Servidor:
     # ------------------------------------------------------------ conexiones
     async def _conexion(self, lee: asyncio.StreamReader, esc: asyncio.StreamWriter) -> None:
         ip = (esc.get_extra_info("peername") or ("?",))[0]
-        if self.abiertas >= self.cfg.conexiones_max or not self.limite.entra(ip):
+        if self.abiertas >= self.cfg.conexiones_max and self.sin_clave:
+            # Lleno: un telefono de verdad prueba su clave en el primer ida y vuelta. Afuera la mas vieja que no lo hizo.
+            viejo = min(self.sin_clave, key=self.sin_clave.get)
+            del self.sin_clave[viejo]
+            viejo.transport.abort()
+        elif self.abiertas >= self.cfg.conexiones_max:
+            self.cuenta["rechazadas"] += 1
+            esc.close()
+            return
+        if not self.limite.entra(ip):
             self.cuenta["rechazadas"] += 1
             esc.close()
             return
         self.abiertas += 1
+        self.sin_clave[esc] = time.monotonic()
         s = esc.get_extra_info("socket")
         if s is not None:
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -190,6 +219,8 @@ class Servidor:
                         raise Corte("colgo sin probar la clave")
                     break
                 out = ses.recibir(b)
+                if ses.autenticada:
+                    self.sin_clave.pop(esc, None)
                 if out:
                     esc.write(out)
                     await asyncio.wait_for(esc.drain(), 20)
@@ -210,6 +241,7 @@ class Servidor:
             for t in avisos:
                 t.cancel()
             self.abiertas -= 1
+            self.sin_clave.pop(esc, None)
             self.limite.sale(ip)
             esc.close()
 
@@ -235,12 +267,19 @@ class Servidor:
         ms = [{"nombre": m.nombre, "local": m.piso, "estado": m.corta.estado, "ok": m.ok, "fallas": m.mal,
                "ultimo_error": m.ultimo_error, **({"listo": m.listo, "reinicios": m.reinicios} if m.piso else {}),
                "usd_mes": round(self.cadena.gasto.usd.get(m.nombre, 0.0), 4)} for m in self.cadena.motores]
-        sirven = [m for m in ms if (m.get("listo") if m["local"] else m["estado"] != "abierto")]
-        piso = any(m["local"] and m.get("listo") for m in ms)
-        estado = "bien" if sirven and piso else "degradado" if sirven else "caido"
+        ms += [{"nombre": n, "local": False, "estado": "sin usar", "ultimo_error": e} for n, e in self.cadena.faltan.items()]
+        sirven = [m for m in ms if (m.get("listo") if m["local"] else m["estado"] in ("cerrado", "a_prueba"))]
+        avisos = [f"{m['nombre']}: {m['ultimo_error'] or m['estado']}" for m in ms
+                  if (not m.get("listo") if m["local"] else m["estado"] != "cerrado")]
+        if not any(m["local"] for m in ms):
+            avisos.append("no hay motor local: si fallan los de internet no hay dictado")
+        # Un motor de reserva sin clave es un aviso; el principal o el piso local, un problema.
+        criticos = {m["nombre"] for m in ms if m["local"]} | {self.cadena.principal}
+        mal = [x for x in avisos if x.split(":")[0] in criticos or x.startswith("no hay motor local")]
+        estado = "caido" if not sirven else "degradado" if mal else "bien"
         return web.Response(
             status=200 if sirven else 503, content_type="application/json",
-            text=json.dumps({"estado": estado, "version": VERSION, "activo_s": int(time.time() - self.t0),
+            text=json.dumps({"estado": estado, "avisos": avisos, "version": VERSION, "activo_s": int(time.time() - self.t0),
                              "conexiones": self.abiertas, "dictados_en_memoria": len(self.almacen.d),
                              "ultimo_ok_hace_s": int(time.time() - self.ultimo_ok) if self.ultimo_ok else None,
                              **self.cuenta, "motores": ms}, ensure_ascii=False))

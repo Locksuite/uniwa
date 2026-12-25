@@ -165,11 +165,16 @@ typedef struct {
 #define STATE_BOX(f)          (((uint32)(f) >> 9) & 0x7u)
 /* La SIM esta en 12-14 para telefono y SIM (BootRead 0x88b5b800, GetAddrByOrder 0x88389088); 18-20 es la carpeta */
 #define STATE_DUAL_SYS(f)     (((uint32)(f) >> 12) & 0x7u)
+#define STATE_LARGO(f)         (((f) >> 7) & 1u)  /* es parte de un mensaje largo (0x88b3b548) */
 #define STATE_IS_LOCKED(f)    (((uint32)(f) >> 16) & 0x1u)
 
 /* Verified MMISMS_STATE_T (0x74 = 116 bytes) from 0x88389050 & 0x88af7c53 */
 typedef struct MMISMS_STATE_TAG {
-    uint32 next_unused;     /* +0x00 */
+    /* Mensaje largo: 0x88b3b4b0 compara referencia, total y grupo ((parte-1)/6); 0x88b3f452 ordena por parte.
+     * Stock encadena de a 6 partes: uno de 10 son dos entradas de la lista (1..6 y 7..10). */
+    uint16 longsms_seq;     /* +0x00 */
+    uint8  longsms_max;     /* +0x02 */
+    uint8  longsms_cur;     /* +0x03 desde 1 */
     uint32 time;            /* +0x04 */
     uint16 record_id;       /* +0x08 */
     uint16 pad0a;           /* +0x0a */
@@ -178,17 +183,14 @@ typedef struct MMISMS_STATE_TAG {
     uint8  preview_len;     /* +0x3a (<= 28 bytes / 14 wchars) */
     uint8  pad3b;           /* +0x3b */
     wchar  preview[14];     /* +0x3c..0x57 (14 wchars preview) */
-    uint16 _pad58;          /* +0x58 (NOT content_len) */
-    uint16 longsms_seq;     /* +0x5a */
-    uint8  longsms_max;     /* +0x5c */
-    uint8  longsms_cur;     /* +0x5d */
-    uint16 _pad5e;          /* +0x5e */
+    uint8  _pad58[8];       /* +0x58 (NOT content_len) */
     struct MMISMS_STATE_TAG *next_ptr;      /* +0x60 */
     uint8  head_number_info[12];            /* +0x64..0x6f */
     struct MMISMS_STATE_TAG *longsms_next;  /* +0x70 */
 } MMISMS_STATE_T;
 
 _Static_assert(sizeof(MMISMS_STATE_T) == 0x74, "MMISMS_STATE_T must be 0x74 bytes");
+_Static_assert(__builtin_offsetof(MMISMS_STATE_T, next_ptr) == 0x60 || sizeof(void *) != 4, "next_ptr");
 
 /* Stock ME NV record size = 0xE8 (232 bytes), TPDU +0x12..+0xc0, SPARE UNUSED +0xc2..+0xcf */
 typedef struct {

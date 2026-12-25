@@ -20,6 +20,8 @@ typedef struct {
 } HostSmsSpec;
 int    host_db_add(const HostSmsSpec *s);           /* devuelve id interno o -1 si no hay lugar */
 int    host_db_add_sim(const HostSmsSpec *s, uint16 sim_index); /* guardado en la SIM s->sim, indice propio */
+void   host_db_perder_parte(int id, int p);
+void   host_db_dcs(int id, uint8 dcs);
 int    host_db_exists(int id);
 void   host_stock_delete(int id);                    /* lo borra Stock por su cuenta, sin pasar por la UI */
 int    host_db_unread(int id);
@@ -74,7 +76,7 @@ void   host_voice_tick(void);
 uint8  host_voice_status(void);
 uint8  host_voice_level(void);
 uint8  host_voice_stop(void);
-uint8  host_voice_poll(wchar *out, uint16 cap, uint16 *len_out);
+uint8  host_voice_poll(const wchar **txt, uint16 *len);
 uint8  host_voice_progress(void);
 uint8  host_voice_last_error(void);
 uint8  host_voice_retry(void);

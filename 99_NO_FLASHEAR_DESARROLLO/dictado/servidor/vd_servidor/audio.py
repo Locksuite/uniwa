@@ -3,6 +3,7 @@ import asyncio
 import io
 import wave
 from dataclasses import dataclass
+from math import gcd
 
 import numpy as np
 
@@ -56,11 +57,28 @@ class Audio:
         return b.getvalue()
 
     def a_16k(self) -> np.ndarray:
-        if self.rate == 16000:
-            return self.pcm
-        n = len(self.pcm) * 16000 // self.rate
-        x = np.interp(np.arange(n) * (self.rate / 16000.0), np.arange(len(self.pcm)), self.pcm.astype(np.float32))
-        return np.clip(np.round(x), -32768, 32767).astype(np.int16)
+        return self.pcm if self.rate == 16000 else remuestrear(self.pcm, self.rate, 16000)
+
+
+def remuestrear(x: np.ndarray, de: int, a: int) -> np.ndarray:
+    """Sinc con ventana: al bajar corta lo que no entra en la nueva frecuencia (sin eso los agudos se
+    vuelven ruido encima de la voz) y al subir no inventa ecos en los agudos."""
+    g = gcd(de, a)
+    fases, paso = a // g, de // g
+    corte = min(1.0, a / de) * 0.95
+    medio = int(np.ceil(16 / corte))
+    k = np.arange(-medio + 1, medio + 1)
+    t = k[None, :] - np.arange(fases)[:, None] / fases
+    h = corte * np.sinc(corte * t) * np.cos(np.pi * t / (2 * medio + 1)) ** 2
+    h = (h / h.sum(axis=1, keepdims=True)).astype(np.float32)
+    n = len(x) * fases // paso
+    y = np.concatenate([np.zeros(medio, np.float32), x.astype(np.float32), np.zeros(medio + 1, np.float32)])
+    out = np.empty(n, np.int16)
+    for i in range(0, n, 16384):
+        m = np.arange(i, min(i + 16384, n), dtype=np.int64) * paso
+        v = np.einsum("ij,ij->i", y[(m // fases)[:, None] + medio + k[None, :]], h[m % fases])
+        out[i:i + len(m)] = np.clip(np.round(v), -32768, 32767)
+    return out
 
 
 def adpcm_a_pcm(datos: bytes, muestras: int | None = None) -> np.ndarray:

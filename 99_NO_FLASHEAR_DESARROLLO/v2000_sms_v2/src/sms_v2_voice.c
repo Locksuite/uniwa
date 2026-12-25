@@ -12,9 +12,8 @@
 #if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_NONE
 static uint8 none_u8(void) { return 0u; }
 static void  none_void(void) { }
-static uint8 none_poll(wchar *out, uint16 cap, uint16 *len_out) {
-    (void)out; (void)cap;
-    if (len_out) *len_out = 0u;
+static uint8 none_poll(const wchar **txt, uint16 *len) {
+    *txt = PNULL; *len = 0u;
     return VOICE_POLL_ERROR;
 }
 static const SmsV2VoiceBackend g_voice_none = {
@@ -71,15 +70,18 @@ void sms_v2_voice_rest_move(SmsV2Runtime *rt, const char *from, const char *to) 
 }
 
 /* Texto nuevo del backend: se suma a lo que ya esperaba en esta misma conversacion */
-static void voice_store_text(SmsV2Runtime *rt, const char *key, uint16 n) {
+static void voice_store_text(SmsV2Runtime *rt, const char *key, const wchar *in, uint16 n) {
     uint16 o = 0u;
     if (sms_v2_voice_rest_pending(rt, key)) {
         while (rt->voice_text_off < rt->voice_text_len) rt->voice_text[o++] = rt->voice_text[rt->voice_text_off++];
     }
     if (o > 0u && o + 1u < SMSV2_VOICE_TEXT_MAX) rt->voice_text[o++] = ' ';
     for (uint16 i = 0u; i < n && o + 1u < SMSV2_VOICE_TEXT_MAX; i++) {
-        wchar c = rt->voice_in[i];
+        wchar c = in[i];
         rt->voice_text[o++] = (c < 0x20u && c != '\n') ? (wchar)' ' : c;
+        if (o + 1u >= SMSV2_VOICE_TEXT_MAX && i + 1u < n) { /* no entra mas: que se vea, no cortar en silencio */
+            for (uint16 k = 1u; k <= 3u; k++) rt->voice_text[o - k] = '.';
+        }
     }
     rt->voice_text[o] = 0u;
     rt->voice_text_len = o;
@@ -293,10 +295,10 @@ static uint8 voice_resend(SmsV2Runtime *rt, uint32 win_id) {
     return 1u;
 }
 
-static void voice_deliver(SmsV2Runtime *rt, uint32 win_id, uint16 n) {
+static void voice_deliver(SmsV2Runtime *rt, uint32 win_id, const wchar *txt, uint16 n) {
     uint32 target = rt->voice_target ? WIN_SMSV2_COMPOSE : WIN_SMSV2_THREAD;
-    if (n >= SMSV2_VOICE_TEXT_MAX) n = SMSV2_VOICE_TEXT_MAX - 1u;
-    voice_store_text(rt, rt->voice_target ? SMSV2_VOICE_KEY_COMPOSE : rt->cur_key, n);
+    voice_store_text(rt, rt->voice_target ? SMSV2_VOICE_KEY_COMPOSE : rt->cur_key, txt, n);
+    sms_v2_voice_backend()->cancel(); /* ya esta copiado: soltar el audio y el texto */
     rt->voice_state = VOICE_IDLE;
     voice_stop_timer(rt);
     msdk_mmk_close_win(MMI_WIN_ID(win_id));
@@ -324,9 +326,10 @@ static uint8 voice_on_tick(SmsV2Runtime *rt, uint32 win_id) {
         return 0u;
     }
     uint16 n = 0u;
-    uint8 res = be->poll(rt->voice_in, SMSV2_VOICE_TEXT_MAX, &n);
+    const wchar *txt = PNULL;
+    uint8 res = be->poll(&txt, &n);
     if (res == VOICE_POLL_DONE) {
-        if (n > 0u) { voice_deliver(rt, win_id, n); return 1u; }
+        if (n > 0u && txt) { voice_deliver(rt, win_id, txt, n); return 1u; }
         voice_fail(rt, VOICE_ERR_NO_SPEECH);
         return 0u;
     }

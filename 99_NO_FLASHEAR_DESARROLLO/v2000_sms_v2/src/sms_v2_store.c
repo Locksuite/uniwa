@@ -433,6 +433,15 @@ static void sms_v2_lookup_contact_node(const MMISMS_STATE_T *st, const char *raw
     sms_v2_lookup_contact_name(raw_num, name_out, len_out, max_wchars);
 }
 
+/* 3GPP 23.038: 0 = alfabeto GSM de 7 bits, 1 = 8 bits, 2 = UCS-2. Los avisos de casilla (0xC0..0xEF) y la
+ * clase de mensaje (0xF0..) no siguen los bits 2-3 del caso general. */
+static uint8 dcs_tipo(uint8 d) {
+    if (d >= 0xF0u) return (d & 4u) ? 1u : 0u;
+    if (d >= 0xC0u) return (d >= 0xE0u) ? 2u : 0u;
+    uint8 a = (uint8)((d >> 2) & 3u);
+    return (a == 3u) ? 0u : a;
+}
+
 static uint16 decode_me_nv_tpdu_text(const MMISMS_STATE_T *st, wchar *out, uint16 cap, uint8 *full_out) {
     if (full_out) *full_out = 0u;
     if (!st || !out || cap == 0u) return 0u;
@@ -466,8 +475,8 @@ static uint16 decode_me_nv_tpdu_text(const MMISMS_STATE_T *st, wchar *out, uint1
                 uint8 udl = tpdu[pos++];
                 const uint8 *ud = &tpdu[pos];
                 uint16 max_avail = (uint16)(174u - pos);
-                uint8 is_ucs2 = ((dcs & 0x0Cu) == 0x08u) ? 1u : 0u;
-                uint8 is_8bit = ((dcs & 0x0Cu) == 0x04u) ? 1u : 0u;
+                uint8 is_ucs2 = (dcs_tipo(dcs) == 2u) ? 1u : 0u;
+                uint8 is_8bit = (dcs_tipo(dcs) == 1u) ? 1u : 0u;
                 uint16 udh_bytes = 0u;
                 if (udhi && max_avail > 0u) {
                     udh_bytes = (uint16)(ud[0] + 1u);
@@ -1044,6 +1053,20 @@ static uint8 same_day(uint32 a, uint32 b) {
     return (a / 86400u) == (b / 86400u) ? 1u : 0u;
 }
 
+#define LARGO_GRUPO 6u /* Stock encadena de a 6 partes */
+
+/* A un mensaje largo recibido le falta una parte (no llego, o todavia no): decirlo donde falta, en vez de pegar
+ * lo de antes con lo de despues como si nada. */
+static uint16 poner_falta(wchar *out, uint16 n, uint16 cap) {
+    static const char aviso[] = "[falta una parte]";
+    if ((uint32)n + sizeof(aviso) + 2u >= cap) return n;
+    if (n > 0u) out[n++] = ' ';
+    for (uint8 i = 0u; aviso[i]; i++) out[n++] = (wchar)(uint8)aviso[i];
+    out[n++] = ' ';
+    out[n] = 0u;
+    return n;
+}
+
 static void decode_msg_from_idx(SmsV2Runtime *rt, SmsV2Msg *m, const SmsV2IdxEnt *e) {
     MMISMS_STATE_T *cur = e->node;
     sdk_SCI_MEMCLR(m, sizeof(*m));
@@ -1064,13 +1087,19 @@ static void decode_msg_from_idx(SmsV2Runtime *rt, SmsV2Msg *m, const SmsV2IdxEnt
     sms_v2_node_addr(cur, m->raw_num, SMSV2_NUM_MAX);
     if (!rt->cur_raw_num[0] && m->raw_num[0]) cstr_copy(rt->cur_raw_num, m->raw_num, SMSV2_NUM_MAX);
 
-    uint8 full_ok = 0u;
-    uint16 total_len = decode_me_nv_tpdu_text(cur, m->body, SMSV2_BODY_CHARS, &full_ok);
-    m->body_full = full_ok;
-    m->part_count = (cur->longsms_max > 0u) ? cur->longsms_max : 1u;
-    MMISMS_STATE_T *part = cur->longsms_next;
+    uint16 total_len = 0u;
+    uint8 max = cur->longsms_max, uno = cur->longsms_cur;
+    uint8 largo = (STATE_LARGO(cur->flag) && max > 1u && uno >= 1u && uno <= max) ? 1u : 0u;
+    uint8 espera = largo ? (uint8)(((uno - 1u) / LARGO_GRUPO) * LARGO_GRUPO + 1u) : 1u;
+    uint8 fin = (largo && (uint32)espera + LARGO_GRUPO - 1u < max) ? (uint8)(espera + LARGO_GRUPO - 1u) : max;
+    if (m->is_outgoing) largo = 0u; /* lo que sale esta entero en el telefono; mientras se manda va de a una */
+    m->part_count = (max > 1u && STATE_LARGO(cur->flag)) ? max : 1u;
+    m->body_full = 1u;
+    MMISMS_STATE_T *part = cur;
     uint8 pguard = 0u;
     while (part && ((uint32)part >> 28) == 8u && pguard++ < 12u && total_len + 4u < SMSV2_BODY_CHARS) {
+        if (largo && part->longsms_cur > espera) total_len = poner_falta(m->body, total_len, SMSV2_BODY_CHARS);
+        espera = (uint8)(part->longsms_cur + 1u);
         uint8 pfull = 0u;
         uint16 add = decode_me_nv_tpdu_text(part, &m->body[total_len],
                                             (uint16)(SMSV2_BODY_CHARS - total_len), &pfull);
@@ -1078,6 +1107,8 @@ static void decode_msg_from_idx(SmsV2Runtime *rt, SmsV2Msg *m, const SmsV2IdxEnt
         if (!pfull) m->body_full = 0u;
         part = part->longsms_next;
     }
+    if (largo && !part && espera <= fin) total_len = poner_falta(m->body, total_len, SMSV2_BODY_CHARS);
+    while (total_len > 0u && m->body[total_len - 1u] == ' ') total_len--;
     if (total_len + 4u >= SMSV2_BODY_CHARS && (part || total_len + 1u >= SMSV2_BODY_CHARS)) {
         /* Mas largo que lo que entra en pantalla: avisar en vez de cortar en silencio */
         total_len = SMSV2_BODY_CHARS - 4u;

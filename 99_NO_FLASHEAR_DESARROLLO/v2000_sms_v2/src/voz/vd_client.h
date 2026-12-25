@@ -62,7 +62,7 @@ typedef struct {
     uint32_t plazo_ms;      /* sin ningun avance despues de grabar -> VD_ERROR; 0 = 45 s */
 } VdConfig;
 
-#define VD_TEXTO_MAX   1600u                        /* 2 minutos de habla; llega en partes de hasta 640 */
+#define VD_TEXTO_MAX   2600u                        /* 2 minutos hablando rapido; llega en partes de hasta 640 */
 #define VD_CLARO_MAX   1400u                         /* bytes en claro por registro */
 #define VD_REG_MAX     (2u + VD_CLARO_MAX + 16u)     /* largo + cifrado + sello */
 
