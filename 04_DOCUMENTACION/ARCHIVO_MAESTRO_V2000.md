@@ -79,9 +79,9 @@ ResearchDownload (`ReadFlash` por COM11) leyó longitudes fijas conservadoras en
 | 4 | **Grupos y tonos por contacto** | Sí | 17 grupos (`0xCB50+grp`, 68B c/u) `[VERIFICADO EN BINARIO]` | Igual a stock | **Fácil** | Nativo disponible | **Ninguno** |
 | 5 | **Importar/Exportar Contactos `.vcf`** | Sí (vCard) | `mmivcard.c` presente en binario `[VERIFICADO EN BINARIO]` | Igual | **Fácil** | Hook menú/botón export/import a `E:\BACKUP\contacts.vcf` con `mmivcard` + `SFS` `[INFERIDO]` | **Bajo** |
 | 6 | **Mensajería Wi-Fi** | Nativo | **INEXISTENTE** (0 módulos Wi-Fi `.c`, sin chip HW) `[VERIFICADO EN BINARIO]` | Bloqueo PDP 4G | **IMPOSIBLE (HW)** | No existe radio Wi-Fi física ni driver en kernel `[VERIFICADO EN BINARIO]` | N/A |
-| 7 | **Mensajería ligera 4G (Telegram/Texto custom / Bridge WA)** | Sí (TLS 1.3 + HTTP/3) | Stack PDP + `sci_sock_socket` (`0x8832f532`) + `sci_sock_connect` (`0x8832fc56`) + `http_api.c` + `nghttp2` + **`MatrixSSL` TLS 1.2** (AES-GCM, SNI, ECDHE, ALPN `h2`). **Sin TLS 1.3 ni ChaCha20** `[VERIFICADO EN BINARIO]` | Bloqueada (kill-switch PDP `0x88b093fe`) | **Avanzada** (Telegram/Propia) / **Media-Riesgosa** (Bridge WA) | Abrir PDP + firewall en `sci_sock_connect`/`sci_async_gethostbyname` (`0x88ba6497`) solo a IP fija de VPS relay propio bajo TLS 1.2 AES-GCM + cliente C Thumb-2 (`~30–80 KB` + `E:\`) `[VERIFICADO EN BINARIO]` | **Medio-Alto** (batería/RAM; meta ban en bridge WA) |
+| 7 | **Mensajería ligera 4G (Telegram/Texto custom / Bridge WA)** | Sí (TLS 1.3 + HTTP/3) | Stack PDP + `sci_sock_socket` (`0x8832f532`) + `sci_sock_connect` (`0x8832f885`) + `http_api.c` + `nghttp2` + **`MatrixSSL` TLS 1.2** (AES-GCM, SNI, ECDHE, ALPN `h2`). **Sin TLS 1.3 ni ChaCha20** `[VERIFICADO EN BINARIO]` | Bloqueada (kill-switch PDP `0x88b093fe`) | **Avanzada** (Telegram/Propia) / **Media-Riesgosa** (Bridge WA) | Abrir PDP + firewall en `sci_sock_connect`/`sci_async_gethostbyname` (`0x88ba60bd`) solo a IP fija de VPS relay propio bajo TLS 1.2 AES-GCM + cliente C Thumb-2 (`~30–80 KB` + `E:\`) `[VERIFICADO EN BINARIO]` | **Medio-Alto** (batería/RAM; meta ban en bridge WA) |
 | 8 | **Llamadas por Internet: WhatsApp / Meet / Skype** | Nativo (WebRTC/Opus/TLS 1.3) | Skype cerrado **5-may-2025** `[FUENTE EXTERNA]`. WhatsApp/Meet usan WebRTC/Noise/OAuth/Opus/TLS 1.3 inexistentes; BT `rdabt_hfp.c` solo tiene `HFG/HFP-AG` (38 funcs) y **0 `HFP-HF`** `[VERIFICADO EN BINARIO]` | No | **IMPOSIBLE (Protocolo + HW BT)** | Ningún bridge (`whatsmeow`/`mautrix`/`baileys`) soporta llamadas WA; ni el Android puede usar el V2000 como manos libres BT (`AG ↔ AG`). Solo avisos de llamada en texto `[VERIFICADO EN BINARIO]` | N/A |
-| 9 | **Llamadas VoIP por Datos 4G (`V2000 <-> Android` App Propia / SIP)** | Nativo (Apps SIP/VoIP) | Perfiles **`HandsetVOIP1..4` / `HandsfreeVOIP1..2` / `Headset4PVOIP1`**, `ARMVB_Record_RegRecCallback` (`0x8802988c`), `ARMVB_Play` (`0x88029264`), `amr_enc` / `PCMU`, UDP (`udp_open`) + VFP activo (`0x80a06280`) `[VERIFICADO EN BINARIO]` | No (bloqueo PDP) | **Avanzada** | Cliente VoIP C en V2000 <-> VPS (Asterisk/relay UDP o TLS) <-> App Android propia / SIP (Linphone) usando **AMR-NB (`~1.5 KB/s`)**. Requiere validar full-duplex AEC en HW real `[NO VERIFICADO EN HARDWARE]`; plan B Push-to-Talk | **Medio-Alto** (eco/CGNAT/batería) |
+| 9 | **Llamadas VoIP por Datos 4G (`V2000 <-> Android` App Propia / SIP)** | Nativo (Apps SIP/VoIP) | Perfiles **`HandsetVOIP1..4` / `HandsfreeVOIP1..2` / `Headset4PVOIP1`**, `ARMVB_Record_RegRecCallback` (`0x8802955d`), `AUDIO_Play` (`0x8835142c`, veneer ARM), `amr_enc` / `PCMU`, UDP (`udp_open`) + VFP activo (`0x80a06280`) `[VERIFICADO EN BINARIO]` | No (bloqueo PDP) | **Avanzada** | Cliente VoIP C en V2000 <-> VPS (Asterisk/relay UDP o TLS) <-> App Android propia / SIP (Linphone) usando **AMR-NB (`~1.5 KB/s`)**. Requiere validar full-duplex AEC en HW real `[NO VERIFICADO EN HARDWARE]`; plan B Push-to-Talk | **Medio-Alto** (eco/CGNAT/batería) |
 | 10 | **Mensajería Bluetooth P2P (Chat sin SIM/Internet)** | Posible (Apps) | **BT 5.0 Classic BR/EDR con SPP activo** (`rdabt_spp_connect_ind_cb` `0x88a96f44`) y OBEX/OPP `[VERIFICADO EN BINARIO]` | Disponible | **Media-Avanzada** | Canal RFCOMM SPP entre dos UNIWA V2000 (alcance ~10–30 m sin antenas ni datos) o envío de notas/archivos `[VERIFICADO EN BINARIO]` | **Bajo** |
 | 11 | **Puente Bluetooth <-> Smartphone Android (Espejo Notif. / BT STT)** | N/A (es el puente) | BT Classic **SPP** (`BT_SppReadData` + OPP); **sin `HFP-HF`** `[VERIFICADO EN BINARIO]` | Disponible | **Media-Avanzada** | App compañera Android (`NotificationListenerService`) conectada <10 m por BT SPP: espejo de alertas/respuestas rápidas de texto (0% baneo Meta, sin historial ni audio) + proxy dictado BT `[VERIFICADO EN BINARIO]` | **Bajo** |
 | 12 | **BLE / Beacons / Smartwatches** | Nativo | Strings BLE (`ble_discover_all_primary_service`) **sin código/xrefs (0)** `[VERIFICADO EN BINARIO]` | No | **Muy difícil / Imposible** | Solo BR/EDR está enlazado; requiere usar BT Classic SPP `[VERIFICADO EN BINARIO]` | **Alto** |
@@ -219,8 +219,8 @@ Nuestra comparación byte a byte entre `EXEC_USER_IMAGE.bin` Stock V05 (`u5`) y 
 Aunque WhatsApp/Meet están cerrados, el hardware y el RTOS del V2000 **SÍ contienen las piezas internas para construir un sistema VoIP propio ligero `V2000 <-> Android`** `[VERIFICADO EN BINARIO]`:
 1. **Motores y perfiles encontrados en binario**:
    - **Perfiles de audio VoIP dedicados** ya definidos tanto en User (`0x88d15324..90`) como en Kernel (`0x8159398c..a18`): `HandsetVOIP1..4` (auricular oído), `HandsfreeVOIP1..2` (altavoz), `Headset4PVOIP1` / `Headset3PVOIP1` (auriculares cableados) y `BTHSD8KVOIP` / `BTHSD16KVOIP` `[VERIFICADO EN BINARIO]`.
-   - **Captura y reproducción PCM/AMR en User**: `ARMVB_Record_RegRecCallback` (`0x8802988c`), `ARMVB_Play` (`0x88029264`), `AMR_ENC` / `amr_encode_open` (47 referencias `amr_enc`) y `PCMU` (G.711) `[VERIFICADO EN BINARIO]`.
-   - **Red UDP/TCP y FPU**: Pila `tcpip` (1,323 strings en `u5`), `udp_open`, `sci_sock_socket` (`0x8832f532`), `sci_sock_connect` (`0x8832fc56`), más **VFP hardware habilitado en ARM** (`CPACR` en `0x80a06280`, `FPEXC` en `0x80a06288`) `[VERIFICADO EN BINARIO]`.
+   - **Captura y reproducción PCM/AMR en User**: `ARMVB_Record_RegRecCallback` (`0x8802955d`), `AUDIO_Play` (`0x8835142c`, veneer ARM), `AMR_ENC` / `amr_encode_open` (47 referencias `amr_enc`) y `PCMU` (G.711) `[VERIFICADO EN BINARIO]`.
+   - **Red UDP/TCP y FPU**: Pila `tcpip` (1,323 strings en `u5`), `udp_open`, `sci_sock_socket` (`0x8832f532`), `sci_sock_connect` (`0x8832f885`), más **VFP hardware habilitado en ARM** (`CPACR` en `0x80a06280`, `FPEXC` en `0x80a06288`) `[VERIFICADO EN BINARIO]`.
 2. **Arquitectura recomendada (`V2000 <-> VPS/SIP <-> App Android`)**:
    - **En el VPS**: Servidor ligero **Asterisk / FreeSWITCH** (SIP/RTP estándar) o un **relay propio UDP/TLS 1.2** muy simple (`~1.5 KB/s` usando **AMR-NB 12.2 kbps** o `PCMU` 8 KB/s si sobra ancho de banda LTE).
    - **En el Android**: App estándar SIP compatible con AMR-NB / PCMU (ej. **Linphone** o **Zoiper**) o una app Android propia sencilla conectada al mismo relay.
@@ -284,7 +284,7 @@ Un agente auditor independiente verificó específicamente qué se puede constru
 #### 2) Comunicación con WhatsApp real en (B) y choque con `KOSHER_AR_V1`
 - **Cómo se vincula**: El bridge (`whatsmeow` / `mautrix-whatsapp`) se vincula vía QR o código de 8 dígitos desde un **smartphone Android/iOS con la app oficial de WhatsApp**. Si ese teléfono principal pasa **>14 días sin conexión**, Meta **desvincula automáticamente** al V2000 `[FUENTE EXTERNA]`.
 - **Privacidad (E2EE)**: El cifrado E2EE de WhatsApp **termina en tu VPS**, que descifra los mensajes/audios para convertirlos y re-cifrarlos por TLS 1.2 hacia el V2000.
-- **Choque obligatorio con `KOSHER_AR_V1` `[VERIFICADO EN BINARIO]`**: `custom_pdp_active_hook` (`0x88b093fe`) bloquea toda conexión excepto `"ims"` y `"sos"`. Para habilitar (B) o (D) en V2 sin reabrir Internet general, hay que habilitar el APN de datos bajo demanda **e implementar obligatoriamente un firewall whitelist en `sci_sock_connect` (`0x8832fc56`) y `sci_async_gethostbyname` (`0x88ba6497`)** que solo permita conectar a la IP/puerto de tu VPS.
+- **Choque obligatorio con `KOSHER_AR_V1` `[VERIFICADO EN BINARIO]`**: `custom_pdp_active_hook` (`0x88b093fe`) bloquea toda conexión excepto `"ims"` y `"sos"`. Para habilitar (B) o (D) en V2 sin reabrir Internet general, hay que habilitar el APN de datos bajo demanda **e implementar obligatoriamente un firewall whitelist en `sci_sock_connect` (`0x8832f885`) y `sci_async_gethostbyname` (`0x88ba60bd`)** que solo permita conectar a la IP/puerto de tu VPS.
 
 #### 3) Estabilidad diaria real (sin adornos)
 - **No esperes estabilidad tipo Android**:
@@ -408,11 +408,11 @@ Para evitar que un error lógico en un hook de arranque obligue a reflashear por
 | **Contactos (`MMIPB`)** | `MMIPB_ReadPhoneContact` / `Write` | `0x885a4000` / `0x885a411c` | Cap `1000` (`0x3e8`) en `0x885a4012` / `0x885a412a`; NV `0xCB61..0xCF48` (92 B) `[VERIFICADO EN BINARIO]` |
 | **RAM / VFP (Kernel)** | Tabla `mem_size` + pools heap | `0x814ce988` / `0x814cea08..0c` | 48 MiB (`0x03000000`), `dsp_reserve` `0x320000`, pools `0x753000`+`0x177000` (~17.4 MiB lib.) `[VERIFICADO EN BINARIO]` |
 | | Activación VFP Hardware (`CPACR`/`FPEXC`) | `0x80a06280` / `0x80a06288` | Float HW activo en Cortex-A7 (también `0x8160a680/88`); **0 NEON** `[VERIFICADO EN BINARIO]` |
-| **Audio / VoIP / Editor** | `ARMVB_Record_RegRecCallback` / `Play` | `0x8802988c` / `0x88029264` | Captura/reproducción PCM; perfiles `HandsetVOIP1..4` en `0x88d15324..90` (`K:0x8159398c..`) `[VERIFICADO EN BINARIO]` |
+| **Audio / VoIP / Editor** | `ARMVB_Record_RegRecCallback` / `Play` | `0x8802955d` / `AUDIO_Play 0x8835142c` | Captura/reproducción PCM; perfiles `HandsetVOIP1..4` en `0x88d15324..90` (`K:0x8159398c..`) `[VERIFICADO EN BINARIO]` |
 | | `mmisms_editsmswin.c` / `EDIT_SMS_WIN_ID` | `0x8861c3b8` / `0x8840c6da` | Ventana composición SMS para gancho botón central de dictado `[VERIFICADO EN BINARIO]` |
 | | `ctrltextedit.c` / `baseedit_ctrl_ptr` | `0x88625c60` / `0x880a9b5d` | Control de texto UTF-16 (`str_len`, `cursor.cur_pos` en `0x880a9b90`) `[VERIFICADO EN BINARIO]` |
 | **Red / TLS / BT** | `MMIAPIPDP_Active` / `sci_sock_socket` | `0x88b093fe` / `0x8832f532` | Thumb (9 / 13 callers) `[VERIFICADO EN BINARIO]` |
-| | `sci_sock_connect` / `async_gethostbyname` | `0x8832fc56` / `0x88ba6497` | Puntos para firewall whitelist IP/puerto sobre PDP `[VERIFICADO EN BINARIO]` |
+| | `sci_sock_connect` / `async_gethostbyname` | `0x8832f885` / `0x88ba60bd` | Puntos para firewall whitelist IP/puerto sobre PDP `[VERIFICADO EN BINARIO]` |
 | | `MatrixSSL` GCM / SNI / ALPN / SigAlg | `0x883e2818`, `0x88bc2a7a`, `0x88bc2ad2`, `0x88bc2b32` | TLS 1.2 máx; tabla cipher `0x8172fbb4` (0 Curve25519 / 0 ChaCha20) `[VERIFICADO EN BINARIO]` |
 | | `rdabt_spp_connect_ind_cb` / `rdabt_hfp.c` | `0x88a96f44` | BT Classic **SPP** activo; **solo `HFP-AG`** (38 `rdabt_hfg_*`, **0 `HFP-HF`**) `[VERIFICADO EN BINARIO]` |
 | **Recursos (`r5`)** | `sres0001`: `tres0001` / `logo` / `lang` / `cscs` | `0x140` / `0xb08234` / `0xb0aff0` / `0xb0b2c4` | Offsets dentro de `mmi_res_240X320.bin` (`11,598,348 B`) `[PROBADO EN EMULACIÓN]` |
@@ -992,6 +992,8 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 
 ## 25. Mensajes V3 sobre Stock V05: 1.500 SMS en Hilos, Diseño Nuevo y Dictado por Voz (`v2000_sms_v2`, rama `rom-mejorada-v3`, 2026-12-24)
 
+> **La sección 26 actualiza esta:** el `.pac` ya se generó contra el Stock V05 real, el pool de OrderList está verificado y el dictado por 4G está hecho.
+>
 > Estado: **compila y pasa todos los controles y el simulador; NO probado en hardware todavía.** No se generó `.pac` en este trabajo porque el Stock V05 (`02_BACKUP_STOCK_V05/`) no está en el repo (gitignore). No se tocaron `01_FLASHEAR_AQUI/`, `02_BACKUP_STOCK_V05/`, `03_MI_BACKUP_CELULAR/` ni `scratch/fw_b28b/`. No se aplicó el firewall PDP V5/V6.
 
 ### 25.1 Problemas encontrados en el código anterior `[VERIFICADO EN CÓDIGO]`
@@ -1019,3 +1021,48 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 2. Generar el `.pac` en la PC (`python build_v2000_sms_v2.py`), repetir los gates con GCC y correr `verify_emulation_v2.py` con el Stock V05.
 3. Probar en el equipo: abrir la lista con 1.500 SMS (tiempo), hilo largo, recibir mientras se lee, enviar con la memoria llena, borrar conversación, IDs de ventana `0x003E0007` sin colisión.
 4. Dictado real: elegir puente (app Android por Bluetooth o servidor por 4G) y verificar las APIs en binario.
+
+## 26. ROM V3 completa sobre Stock V05: base elegida, errores corregidos y dictado por 4G (`rom-mejorada-v3`, 2026-12-25)
+
+> Estado: `.pac` generado y verificado por software. **NO probado en ningún teléfono.** El plan de pruebas en el equipo está en `PLAN_ROM_V3.md`.
+
+### 26.1 Por qué la base es V05
+| | V05 (10/2025) | V09 (05/2026) y las G3 hechas sobre ella |
+|---|---|---|
+| Código de kernel / user en común | — | 98,6 % / 96,1 % de las funciones `[VERIFICADO EN BINARIO]` |
+| Qué agrega V09 | — | Más chips NAND en FDL2/BOOT, noruego, y el módulo `holosys_sprd.c` / `holoutil_sprd.c`. No encontramos ningún arreglo identificable |
+| Módulo oculto | No está `[VERIFICADO EN BINARIO]` | Está en Stock V09, G3_AR_ES y G3_AR_ES_JAR_LOCK `[VERIFICADO EN BINARIO]` |
+
+**El módulo oculto.** Se inicia desde el arranque de la MMI (`0x882d8092` → `0x885ed572` en V09). Lleva la plantilla `cid=%d&imsi=%s&uuid=%s&%s=%d`, rutas `/cgdm/`, códigos de teclado que ningún manual menciona (`*#50141131#`) y los nombres de sus servidores partidos y en base64 para que no se vean. Arma un pedido con el **IMSI**, que identifica a la SIM. `[VERIFICADO EN BINARIO: está y se inicia]` `[NO VERIFICADO: cuándo llama, qué contestan y qué hace con la respuesta. No se contactó a ningún servidor]`
+
+- **La ROM #2 (G3 con Java, secciones 20 a 23), que es la única confirmada en un teléfono, lleva ese módulo.**
+- V05 no es "limpia" del todo: conserva las direcciones de fábrica de estadísticas de venta, sincronización y MMS que también trae V09. No analizamos cuándo se usan.
+- En contra de V05: todas las builds anteriores de Mensajes V2 sobre V05 fallaron en el equipo. Las causas conocidas (ABI, accesos desalineados) están corregidas, pero la V3 todavía no corrió en uno. Y un teléfono con una NAND que solo soporte V09 **no debe** recibir FDL2/BOOT de V05: el de este proyecto vino con V05 de fábrica.
+
+### 26.2 Errores corregidos
+- **OrderList verificado en V05**: `MMISMS_CreateOrderList` = `0x88B3C52E`, instrucción `0x88B3C56C` (`4ff02231` → `4ff04431`): los 211.200 B pasan del heap estático (940.032 B) al dinámico. KOSHER_AR_V1, FOX_S30, FOX_S30_HEB y G3_AR_ES no tienen este cambio. `[VERIFICADO EN BINARIO]` Que esa falta explique apagados es `[INFERIDO]`.
+- **Borrado de SMS de Stock** (`0x880B61E0`): leía la tabla de carpetas con el formato viejo de 200 mensajes. Parche nuevo.
+- **La build completa moría siempre** con `NameError: nokia_theme_res`. Ahora termina y exige el SHA-256 del Stock V05.
+- **Mensajes**: más de 30 errores, cada uno con su prueba en `host_sim/sim_regress.c`. Los peores: después de "Leer" un aviso la respuesta podía ir a otro contacto; se borraba por posición y no por mensaje; un borrador largo se cortaba; "Reintentar" en un mensaje recibido se lo mandaba de vuelta a quien lo escribió. Contra el código anterior, la misma batería da 38 errores.
+- **Documentación**: `0x8832FC56`, `0x88BA6497`, `0x8802988C` y `0x88029264` figuraban como funciones y son **cadenas de texto**. Llamarlas cuelga el teléfono. Están en `forbidden_apis`.
+
+### 26.3 Dictado por 4G
+El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor propio, que prueba varios motores en orden y termina en uno local sin cuotas. Carpeta `99_NO_FLASHEAR_DESARROLLO/dictado/` (`LEEME.md` para instalar, `PROTOCOLO.md` para el detalle).
+
+- **Se activa con un SMS** (`DICTADO1 servidor:puerto CLAVE`) que arma el servidor: abrirlo, Opciones, "Activar dictado". La ROM no lleva claves y no hay que regrabarla para cambiar de servidor. Se guarda en el ítem NV `0xC9D0` (libre: SMS `0xC380..0xC95B`, agenda `0xCB50..0xCF48`). Sin configurar no se llama a ninguna API de audio ni de red.
+- **Micrófono**: `NULL_CODEC` + `ARMVB_RECORD`, la vía del grabador de video nativo, a 16 kHz (`obj+0x238`). El aviso corre en interrupción cada 10 ms y solo copia.
+- **Red**: `MMIAPIPDP_Active` con el APN del perfil elegido, sockets sin bloqueo, reintentos, cambio de SIM y reactivación de datos. Se manda mientras se habla; hasta 60 s de voz esperan en memoria sin señal.
+- **Pantallas**: `capturas_mensajes_v3/dictado_*.png`.
+- **Si algo tapa la pantalla** (llamada, alarma), suelta el micrófono en el acto y escribe lo que se dijo.
+- APIs y firmas en `mocor_abi_catalog.json`, categoría `dictado_4g`.
+
+### 26.4 Verificación hecha
+| Prueba | Qué corre de verdad | Resultado |
+|---|---|---|
+| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado, 1.500 SMS | 69 + 68 pruebas, 2.876 comprobaciones de regresión, fuzz de 120.000 pasos: 0 fallas |
+| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; y Mensajes completo contra el servidor | TODO BIEN |
+| `dictado/verificacion/firmware_e2e.py` | **El payload ARM del `.pac`, el servicio de audio y el driver de grabación nativos y el pedido de datos nativo**, en Unicorn, contra el servidor real | 2 dictados seguidos y una cancelación: 40.000 muestras de 40.000 a 16 kHz, 0 accesos desalineados |
+| `verify_emulation_v2.py`, `check_v2000.py` | ABI, pantallas, parches, invariantes del repo | PASAN |
+| Contenido del `.pac` | Comparado con el Stock V05 | Solo cambian `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; los otros 25 componentes son idénticos |
+
+**Lo que ninguna de estas pruebas dice:** si arranca en el equipo, la calidad real del micrófono a 16 kHz, el 4G real y el APN de la SIM, la memoria libre, la batería, y la precisión del dictado con voz de verdad.

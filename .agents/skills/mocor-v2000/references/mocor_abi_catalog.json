@@ -1549,6 +1549,196 @@
       "signature": "uint32 MMISMS_SetAutoSignature(const wchar *wstr)",
       "category": "sms_mmi",
       "notes": "V09=0x885ee83e; writes NV 0x00070016"
+    },
+    {
+      "addr": "0x88b093fe",
+      "call_addr": "0x88b093ff",
+      "mode": "thumb",
+      "macro": "sdk_PDP_Active",
+      "name": "MMIAPIPDP_Active",
+      "signature": "uint32 MMIAPIPDP_Active(const void *info_0x6c)",
+      "category": "dictado_4g",
+      "notes": "info 0x6C B; puede avisar antes de volver; el aviso se libera al volver"
+    },
+    {
+      "addr": "0x88b095ca",
+      "call_addr": "0x88b095cb",
+      "mode": "thumb",
+      "macro": "sdk_PDP_Deactive",
+      "name": "MMIAPIPDP_Deactive",
+      "signature": "uint32 MMIAPIPDP_Deactive(uint32 app_handler)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x887e3654",
+      "call_addr": "0x887e3655",
+      "mode": "thumb",
+      "macro": "sdk_PDP_LinkIndex",
+      "name": "indice del perfil de datos elegido",
+      "signature": "uint32 indice(uint32 dual_sys)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8808d25a",
+      "call_addr": "0x8808d25b",
+      "mode": "thumb",
+      "macro": "sdk_PDP_LinkItem",
+      "name": "perfil de datos (APN en +0xD7, largo +0xF6; usuario +0x97/+0xB6; clave +0xB7/+0xD6)",
+      "signature": "const uint8 * perfil(uint32 dual_sys, uint32 index)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8832f532",
+      "call_addr": "0x8832f533",
+      "mode": "thumb",
+      "macro": "sdk_sock_socket",
+      "name": "sci_sock_socket",
+      "signature": "uint32 sci_sock_socket(uint32 family, uint32 type, uint32 proto, uint32 netid)",
+      "category": "dictado_4g",
+      "notes": "(2,1,0,netid); -1 = error, el valor puede ser >= 0x80000000"
+    },
+    {
+      "addr": "0x8832f8bc",
+      "call_addr": "0x8832f8bd",
+      "mode": "thumb",
+      "macro": "sdk_sock_setsockopt",
+      "name": "sci_sock_setsockopt",
+      "signature": "int32 sci_sock_setsockopt(uint32 so, uint32 name, void *val)",
+      "category": "dictado_4g",
+      "notes": "0x1014 + NULL = sin bloquear"
+    },
+    {
+      "addr": "0x8832f884",
+      "call_addr": "0x8832f885",
+      "mode": "thumb",
+      "macro": "sdk_sock_connect",
+      "name": "sci_sock_connect",
+      "signature": "int32 sci_sock_connect(uint32 so, const void *addr, uint32 len)",
+      "category": "dictado_4g",
+      "notes": "-1 y errno 36 mientras conecta; repetir hasta 0"
+    },
+    {
+      "addr": "0x8832f916",
+      "call_addr": "0x8832f917",
+      "mode": "thumb",
+      "macro": "sdk_sock_send",
+      "name": "sci_sock_send",
+      "signature": "int32 sci_sock_send(uint32 so, const void *buf, uint32 len, uint32 flags)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8832f8f6",
+      "call_addr": "0x8832f8f7",
+      "mode": "thumb",
+      "macro": "sdk_sock_recv",
+      "name": "sci_sock_recv",
+      "signature": "int32 sci_sock_recv(uint32 so, void *buf, uint32 len, uint32 flags)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8832f948",
+      "call_addr": "0x8832f949",
+      "mode": "thumb",
+      "macro": "sdk_sock_errno",
+      "name": "sci_sock_errno",
+      "signature": "int32 sci_sock_errno(uint32 so)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8832f944",
+      "call_addr": "0x8832f945",
+      "mode": "thumb",
+      "macro": "sdk_sock_close",
+      "name": "sci_sock_socketclose",
+      "signature": "int32 sci_sock_socketclose(uint32 so)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8832f2bc",
+      "call_addr": "0x8832f2bd",
+      "mode": "thumb",
+      "macro": "sdk_gethostbyname_ext",
+      "name": "sci_gethostbyname_ext",
+      "signature": "const uint8 * sci_gethostbyname_ext(const char *name, uint32 netid)",
+      "category": "dictado_4g",
+      "notes": "NULL = pendiente; lista de IP en +0x18; repetir cada 2 s"
+    },
+    {
+      "addr": "0x883513fc",
+      "call_addr": "0x883513fc",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_CreateRec",
+      "name": "AUDIO_CreatePcmRecordHandle",
+      "signature": "uint32 AUDIO_CreatePcmRecordHandle(uint32 codec, uint32 a1, uint32 dev, uint32 a3, void *buf, uint32 len, uint32 a6, uint32 a7, uint32 a8)",
+      "category": "dictado_4g",
+      "notes": "NULL_CODEC (*0x81703cb4) + ARMVB_RECORD (*0x81703cf8); buf no NULL"
+    },
+    {
+      "addr": "0x8835142c",
+      "call_addr": "0x8835142c",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_Play",
+      "name": "AUDIO_Play",
+      "signature": "uint32 AUDIO_Play(uint32 h, uint32 zero)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x88351424",
+      "call_addr": "0x88351424",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_Stop",
+      "name": "AUDIO_Stop",
+      "signature": "uint32 AUDIO_Stop(uint32 h)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8835145c",
+      "call_addr": "0x8835145c",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_Close",
+      "name": "AUDIO_CloseHandle",
+      "signature": "uint32 AUDIO_CloseHandle(uint32 h)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
+    },
+    {
+      "addr": "0x8809e32c",
+      "call_addr": "0x8809e32c",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_GetObject",
+      "name": "AUDIO_GetObject",
+      "signature": "uint32 * AUDIO_GetObject(uint32 h)",
+      "category": "dictado_4g",
+      "notes": "+8 = dispositivo, +0x238 = Hz"
+    },
+    {
+      "addr": "0x8809e344",
+      "call_addr": "0x8809e344",
+      "mode": "arm32",
+      "macro": "sdk_AUDIO_GetDevice",
+      "name": "AUDIO_GetDevice",
+      "signature": "uint32 * AUDIO_GetDevice(uint32 hdev)",
+      "category": "dictado_4g",
+      "notes": "+0xF8 registrar, +0xFC quitar, +0x100 leer; el aviso corre en INTERRUPCION"
+    },
+    {
+      "addr": "0x8809e414",
+      "call_addr": "0x8809e414",
+      "mode": "arm32",
+      "macro": "sdk_GetTickMs",
+      "name": "SCI_GetTickCount",
+      "signature": "uint32 SCI_GetTickCount(void)",
+      "category": "dictado_4g",
+      "notes": "ejecutada en Unicorn con el binario V05"
     }
   ],
   "forbidden_apis": [
@@ -1623,6 +1813,30 @@
       "name": "Stock crasher inside New SMS Alert Leer",
       "reason": "Stock bug crashes when opening alert Leer",
       "replacement": "Hooked at 0x885C88E2 -> sms_v2_hook_alert_read"
+    },
+    {
+      "addr": "0x8832fc56",
+      "name": "texto \"tcpip sci_sock_connect start\"",
+      "reason": "Es una cadena de texto, no una funcion: llamarla cuelga el telefono (figuraba como funcion en versiones viejas del Archivo Maestro)",
+      "replacement": "sci_sock_connect = 0x8832f885"
+    },
+    {
+      "addr": "0x88ba6497",
+      "name": "texto \"tcpip: sci_async_gethostbyname - invalid input!\"",
+      "reason": "Es una cadena de texto, no una funcion: llamarla cuelga el telefono (figuraba como funcion en versiones viejas del Archivo Maestro)",
+      "replacement": "sci_async_gethostbyname = 0x88ba60bd"
+    },
+    {
+      "addr": "0x8802988c",
+      "name": "texto \"ARMVB_Record_RegRecCallback recCallback:0x%x\"",
+      "reason": "Es una cadena de texto, no una funcion: llamarla cuelga el telefono (figuraba como funcion en versiones viejas del Archivo Maestro)",
+      "replacement": "ARMVB_Record_RegRecCallback = 0x8802955d"
+    },
+    {
+      "addr": "0x88029264",
+      "name": "texto \"armvb_as.c ARMVB_Play ...\"",
+      "reason": "Es una cadena de texto, no una funcion: llamarla cuelga el telefono (figuraba como funcion en versiones viejas del Archivo Maestro)",
+      "replacement": "AUDIO_Play = 0x8835142c"
     }
   ],
   "structs": {
@@ -2111,6 +2325,11 @@
       "date": "2026-12-15",
       "category": "external_audit",
       "summary": "Audited ASDFG0537701349/mocor-native-suite (commit 2c953ec, copied to 99_NO_FLASHEAR_DESARROLLO/referencia_mocor_native_suite). Confirmed 22 V05<->V09 APIs, -mno-unaligned-access + .data/.bss==0 discipline, SFS_FIND_DATA_T=0x22C, GUILCD_GetPixelFormat (ARGB8888 vs RGB565), and 8 upstream bugs to avoid: skill/mocor_api.h wrong MMK_SendMsg(0x88365EE9) and swapped SFS_CloseFile/GetFileSize; swapped MSG_FULL_PAINT(0xF024)/MSG_GET_FOCUS(0xF025); wrong KEY_0(0x07)/KEY_HASH(0x12)/KEY_LSK(0x05); LCD_DEV_MAIN(0x88F0E68C) OOB in stock V09; stale ../epub_reader_v2 include; zstd g_debuglevel .bss without -DZSTD_LINUX_KERNEL; zim_reader stack frames up to 4108 B (load_bookmarks) and epub doc_ole_open 580 B; cave collisions with ROM#2 JVM2+jar_lock."
+    },
+    {
+      "date": "2026-12-25",
+      "category": "dictado_4g",
+      "summary": "19 APIs de microfono, datos moviles y sockets del V05, ejecutadas en Unicorn con el firmware real (dictado/verificacion/firmware_e2e.py). 4 direcciones viejas eran texto: pasan a prohibidas."
     }
   ]
 }

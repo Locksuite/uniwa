@@ -28,7 +28,7 @@ Hace falta un servidor Linux siempre prendido, con IP o nombre fijo. Con el moto
 cd servidor
 cp config.ejemplo.toml config.toml
 printf 'GROQ_API_KEY=\nOPENAI_API_KEY=\n' > .env && chmod 600 .env    # completar las que se usen
-docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre V2000 > vd_clave.h
+docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre V2000 --direccion IP_DEL_SERVIDOR:7411
 docker compose up -d
 docker compose logs -f        # tiene que decir "motor local local listo"
 ```
@@ -43,7 +43,7 @@ cd /opt/dictado
 sudo python3 -m venv venv && sudo venv/bin/pip install -r requirements-local.txt
 sudo cp config.ejemplo.toml config.toml
 sudo sh -c "printf 'GROQ_API_KEY=\nOPENAI_API_KEY=\n' > .env" && sudo chmod 600 .env
-sudo venv/bin/python -m vd_servidor clave --archivo telefonos.json --nombre V2000 > /tmp/vd_clave.h && sudo install -m 600 /tmp/vd_clave.h . && rm /tmp/vd_clave.h
+sudo venv/bin/python -m vd_servidor clave --archivo telefonos.json --nombre V2000 --direccion IP_DEL_SERVIDOR:7411
 sudo chown -R dictado: /opt/dictado
 sudo cp dictado.service /etc/systemd/system/ && sudo systemctl enable --now dictado
 ```
@@ -51,12 +51,12 @@ sudo cp dictado.service /etc/systemd/system/ && sudo systemctl enable --now dict
 ### Después, en los dos casos
 
 1. Abrir el puerto **TCP 7411** en el firewall. El 7412 no se abre.
-2. Poner el contenido de `vd_clave.h` y la dirección del servidor en la ROM.
+2. El comando `clave` muestra un texto que empieza con `DICTADO1`. Mandarlo por SMS al V2000, tal cual. En el V2000: abrir ese mensaje, **Opciones**, **Activar dictado**, **Aceptar**. Después conviene borrarlo.
 3. Revisar `curl http://127.0.0.1:7412/salud` (con Docker: `docker compose exec dictado python -c "import urllib.request as u;print(u.urlopen('http://127.0.0.1:7412/salud').read().decode())"`). `"estado": "bien"` quiere decir que el motor local está listo. Con `"degradado"` funciona, pero sin el piso local.
 
 La primera vez el motor local baja el modelo desde Hugging Face. Mientras tanto ya atienden los otros.
 
-> **La clave del teléfono va adentro de la ROM.** Quien tenga ese `.pac` puede usar tu servidor. No subas al repositorio ni a un Release público un `.pac` con la clave puesta. Si se filtra, borrá ese teléfono de `telefonos.json`, generá otra y reiniciá el servicio.
+> **Ese SMS es la llave.** Quien lo lea puede usar tu servidor. Si se filtra, borrá ese teléfono de `telefonos.json`, generá otra clave, reiniciá el servicio y mandá el SMS nuevo. La ROM no lleva ninguna clave: no hace falta regrabarla.
 
 ## Medir la precisión con tu voz
 
@@ -95,4 +95,12 @@ Leídos en las páginas oficiales el 24/12/2026. Cambian: confirmarlos antes de 
 cd pruebas && pip install -r requirements.txt && python3 correr.py
 ```
 
-Usan el cliente C real contra el servidor real por TCP, con cortes y fallas a propósito, y el mismo código compilado para el chip del teléfono en un emulador. No hace falta internet y tardan menos de un minuto. Los motores de esas pruebas son de mentira: prueban que el sistema no se caiga, **no la precisión**. Para eso está `evaluar`.
+Usan el cliente C real contra el servidor real por TCP, con cortes y fallas a propósito, el mismo código compilado para el chip del teléfono en un emulador, y la aplicación Mensajes completa en el simulador (`prueba_rom.py`). No hace falta internet y tardan alrededor de un minuto. Los motores de esas pruebas son de mentira: prueban que el sistema no se caiga, **no la precisión**. Para eso está `evaluar`.
+
+### Con el código original del teléfono
+
+`verificacion/firmware_e2e.py` corre la imagen del `.pac` (nuestro código y el audio nativo del V05) en un emulador ARM y dicta contra el servidor real. Necesita los archivos de la ROM, que no están en el repositorio:
+
+```bash
+python3 verificacion/firmware_e2e.py STOCK_V05.pac ../v2000_sms_v2/out/EXEC_USER_IMAGE.bin ../v2000_sms_v2/out/sms_v2.elf
+```

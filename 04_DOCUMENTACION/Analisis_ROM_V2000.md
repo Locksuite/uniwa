@@ -302,8 +302,11 @@ con el número y `(1)`. Si no aparece, hay un fallo real y necesito saber qué d
 ### 6.3 Sobre V09
 
 La V09 incluye zmanim y calendario (strings como "Midday (chatzot)", "Shemini Atzeret/Simchat Torah") en módulos
-propios (`holosys_sprd.c`, `holoutil_sprd.c`, `aspeed.c`). **No hay forma de portarlo ni conviene copiarlo**:
+propios. **No hay forma de portarlo ni conviene copiarlo**:
 es trabajo de terceros y además es otra compilación (ver 7.4).
+
+> **Corrección (25/12/2026).** `holosys_sprd.c` y `holoutil_sprd.c` **no son de zmanim**: ya vienen en el Stock V09, que
+> no tiene zmanim, y arman un pedido a internet con el identificador de la SIM. Ver la sección 26.1 del Archivo Maestro.
 
 ---
 

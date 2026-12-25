@@ -8,7 +8,14 @@ El teléfono manda la voz cifrada por TCP mientras se habla y recibe el texto. E
 
 ## 1. Saludo y claves
 
-Cada teléfono tiene un `device_id` de 8 bytes y una clave (`psk`) de 32 bytes al azar. La clave nunca viaja.
+Cada teléfono tiene un secreto de 16 bytes al azar. De ahí salen su `device_id` de 8 bytes y su clave (`psk`) de 32. En las conexiones la clave nunca viaja.
+
+```
+device_id = primeros 8 bytes de HChaCha20(secreto + secreto, "VD1\0id" + 10 ceros)
+psk       = HChaCha20(secreto + secreto, "VD1\0k" + 11 ceros)
+```
+
+El secreto llega al teléfono una sola vez, en el SMS de configuración (sección 7).
 
 | Quién | Bytes |
 |---|---|
@@ -68,9 +75,11 @@ Del servidor:
 | `82` | START_OK | `tengo` u32, `estado` u8 (0 = recibiendo, 1 = ya está completo) |
 | `83` | ACK | `tengo` u32 |
 | `84` | ESTADO | `1` = transcribiendo. Se repite cada 2 s para que el teléfono sepa que sigue vivo |
-| `85` | RESULT | `0`, `0`, `n` u16, texto UTF-16LE (n ≤ 640) |
+| `85` | RESULT | `parte` u8 (desde 0), `partes` u8, `n` u16, texto UTF-16LE (n ≤ 640) |
 | `86` | ERROR | `codigo` u8, `reintentable` u8 |
 | `87` | PONG | |
+
+Un texto de más de 640 letras va en varios RESULT seguidos, en orden, hasta 1600 letras en total. Si se corta a la mitad, en la conexión siguiente se manda de nuevo desde la parte 0.
 
 Errores: 1 no se escuchó voz, 2 ningún motor contestó, 3 pedido inválido, 4 el CRC no coincide.
 
@@ -111,7 +120,7 @@ GOT ─────────────────────────�
 - **"No se escuchó voz" y sí se habló.** `vd_retry` manda `forzar` = 1 y se saltea ese control.
 - **CRC distinto.** ERROR 4: el servidor descarta su copia y el teléfono manda todo otra vez.
 
-Esperas del teléfono: 10 s para conectar, 10 s para el saludo, 15 s de silencio total (con PING cada 5 s) y 3 s sin datos del micrófono. Entre vueltas completas de servidores espera 0,5 s, 1, 2, 4 y hasta 8 s, con algo de azar. Al soltar el botón hay 45 s **sin ningún avance** (`plazo_ms`) antes de mostrar error, con un tope de 4 veces ese plazo. El error no borra el audio.
+Esperas del teléfono: 10 s para conectar, 10 s para el saludo, 15 s de silencio total (con PING cada 5 s) y 3 s sin datos del micrófono. Entre vueltas completas de servidores espera 0,5 s, 1, 2, 4 y hasta 8 s, con algo de azar. Al terminar de hablar hay 45 s **sin ningún avance** antes de insistir con una conexión nueva; recién al tercer intento muestra el error. El error no borra el audio.
 
 El servidor guarda audio y textos solo en memoria: hasta GOT, CANCEL o 15 minutos sin uso.
 
@@ -119,11 +128,23 @@ El servidor guarda audio y textos solo en memoria: hasta GOT, CANCEL o 15 minuto
 
 `vd_client.h` tiene la API. La ROM pone:
 
-1. Un `VdOps` con red, micrófono, reloj y azar. Ninguna función puede bloquear.
-2. Un `VdClient` (unos 4,9 KB) y un `ring` del heap. Cada segundo de voz ocupa 8 KB: con 480 KB entra un minuto hablado sin señal.
+1. Un `VdOps` con red, micrófono, reloj y azar. Ninguna función puede bloquear. En el V2000 es `../v2000_sms_v2/src/sms_v2_voice_red.c`.
+2. Un `VdClient` (unos 6,9 KB) y un `ring` del heap. Cada segundo de voz ocupa 8 KB: con 480 KB entra un minuto hablado sin señal.
 3. Una llamada a `vd_step()` cada 50 a 100 ms mientras `vd_state()` no sea `VD_IDLE`, `VD_LISTO` o `VD_ERROR`.
 4. `vd_stop()` al soltar, `vd_text()` al llegar a `VD_LISTO`, `vd_retry()` si el usuario reintenta y `vd_cancel()` si se arrepiente.
 
 Compilar con `-mno-unaligned-access`. El azar de `entropy` tiene que ser distinto en cada arranque: mezclar varias fuentes (contador de ciclos, hora, ruido del micrófono) y no solo el reloj. Aunque el azar del teléfono fuera malo, el del servidor alcanza para que las claves de sesión no se repitan.
 
 `pruebas/ops_posix.c` es un `VdOps` completo para PC: sirve de ejemplo y para el simulador.
+
+## 7. SMS de configuración
+
+```
+DICTADO1 servidor:puerto[,servidor2:puerto2] CLAVE
+```
+
+- `servidor`: nombre o IPv4, hasta 47 letras. Todo entra en un solo SMS de 160.
+- `CLAVE`: 32 letras base32 = secreto de 16 bytes + CRC-32 (little endian) de `servidor:puerto[,...]`, como está escrito, seguido del secreto. Si el SMS llegó cortado o cambiado, el teléfono lo rechaza.
+- Se activa a mano: abrir el mensaje, Opciones, "Activar dictado". El teléfono muestra a qué servidor va a ir la voz y pide confirmar.
+
+**Quien pueda leer ese SMS puede usar el servidor como si fuera ese teléfono**, y la operadora puede leerlo. Con el secreto y la red intervenida también podría escuchar los dictados. Si importa, conviene borrar el SMS después de activarlo y, ante la duda, generar una clave nueva.
