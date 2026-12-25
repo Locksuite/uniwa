@@ -24,7 +24,7 @@ Escrito el 25/12/2026. Los detalles técnicos están en la sección 26 del Archi
 
 | Archivo | Tamaño | SHA-256 |
 |---|---|---|
-| `V2000_ROM_V3.pac` | 45.831.250 B | `b7ba11a256cd6087948893f6bc33dca8823cfa31e0fa2667578e833c06c8a7b2` |
+| `V2000_ROM_V3.pac` | 45.831.314 B | `300211b3ccfe5ecfa202794239202d442ce23b3949e6c9bed08d53a9ab577a1f` |
 
 Las ROM viejas `CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac` y `..._SMS_V2.pac` **no** son esta: se reiniciaban.
 

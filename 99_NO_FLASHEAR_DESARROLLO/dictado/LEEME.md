@@ -64,7 +64,7 @@ Todo desde la carpeta `servidor`:
 | Cambiar una clave o `config.toml` | editar `.env` o `config.toml` con `sudo nano` y después `sudo docker compose up -d --force-recreate` |
 | Actualizar | `git pull` y `sudo docker compose up -d --build`. Si `git pull` dice que la rama no existe, es que el PR ya se mezcló: `git remote set-branches origin main && git fetch --depth 1 && git checkout -B main origin/main`, y de nuevo |
 | Otro teléfono | `sudo docker compose run --rm -T dictado clave --archivo /datos/telefonos.json --nombre OTRO --direccion LA_IP:7411` y `sudo docker compose restart`. Con dos servidores, poner las dos direcciones y cargar ese SMS en el segundo con `sudo sh instalar.sh --sms "..."` |
-| Estado | `sudo sh instalar.sh` (de nuevo, sin opciones: no cambia nada y al final lo muestra) |
+| Estado | `sudo sh instalar.sh --estado` (solo mira, no toca nada) |
 
 `bien` quiere decir que andan el motor principal y el local. `degradado`: hay dictado, pero falta uno de los dos; abajo dice cuál y por qué.
 

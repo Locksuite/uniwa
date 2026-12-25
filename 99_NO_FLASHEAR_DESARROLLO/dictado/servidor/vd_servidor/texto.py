@@ -9,7 +9,8 @@ _SIEMPRE = [
     r"subt[ií]tulos?\b[^.!?\n]{0,80}\bamara\.org[.!?]?",
     r"(?:www\.)?amara\.org",
 ]
-# Despedidas de videos: se borran si son todo el texto o la ultima oracion.
+# Despedidas de videos como todo el texto o como ultima oracion. Alguien puede dictarlas de verdad ("Gracias por
+# ver el video" despues de mandar uno): no se borran sin pedirle opinion a otro motor.
 _FINALES = re.compile(
     r"(?:^|(?<=[.!?\n])|(?<=[.!?]\s))\s*¡?\s*(?:(?:muchas\s+)?gracias\s+por\s+ver\s+(?:el|este|mi|mis|los)\s+v[ií]deos?"
     r"|(?:no\s+(?:te\s+)?olvid(?:es|en)\s+(?:de\s+)?)?suscr[ií]b(?:ete|anse|ansen|irte|irse)\s+(?:al|a\s+(?:mi|nuestro|este))\s+canal"
@@ -63,12 +64,16 @@ def limpiar(t: str, maximo: int = 2600) -> str:
     t = re.sub(r" *\n+ *", "\n", t)
     t = re.sub(r"\s+([,.;:!?])", r"\1", t)
     t = re.sub(r"^[-\s]+(?!\d)|^\s+|[-\s]+$", "", t)      # guion de dialogo; "-5 grados" queda como esta
-    for _ in range(3):                                      # suelen venir varias juntas
-        k = max(0, len(t) - 120)                            # solo la cola: en un texto roto y enorme tardaria minutos
-        t = (t[:k] + _FINALES.sub("", t[k:])).rstrip()
     if len(t) > maximo:
         corte = t.rfind(" ", 0, maximo - 3)
         t = t[:corte if corte > maximo // 2 else maximo - 3].rstrip() + "..."
+    return t
+
+
+def sin_despedida(t: str) -> str:
+    for _ in range(3):                                      # suelen venir varias juntas
+        k = max(0, len(t) - 120)                            # solo la cola: en un texto roto y enorme tardaria minutos
+        t = (t[:k] + _FINALES.sub("", t[k:])).rstrip()
     return t
 
 
@@ -115,7 +120,8 @@ def _otro_alfabeto(t: str) -> bool:
 POCO = "muy poco texto para tanta voz"
 REPITE = "repeticion"
 FRASE = "frase tipica de invento"
-CON_RESPALDO = {POCO, REPITE, FRASE}
+COLA = "despedida de video al final"
+CON_RESPALDO = {POCO, REPITE, FRASE, COLA}
 
 
 def igual(a: str, b: str) -> bool:
@@ -135,7 +141,8 @@ def motivo_rechazo(crudo: str, segundos: float, voz: float, pista: str = "") -> 
     if not limpio or not re.search(r"\w", limpio):
         return "vacio"
     p = _plano(limpio)
-    if p in _SOLAS or any(r.fullmatch(limpio) for r in _RE_ENTERAS):
+    corto = sin_despedida(limpio)
+    if p in _SOLAS or not corto or any(r.fullmatch(limpio) for r in _RE_ENTERAS):
         return FRASE
     if _otro_alfabeto(limpio):
         return "otro idioma"
@@ -148,4 +155,4 @@ def motivo_rechazo(crudo: str, segundos: float, voz: float, pista: str = "") -> 
         return REPITE
     if voz >= 6 and len(p) < 1.5 * voz:
         return POCO
-    return None
+    return COLA if corto != limpio else None

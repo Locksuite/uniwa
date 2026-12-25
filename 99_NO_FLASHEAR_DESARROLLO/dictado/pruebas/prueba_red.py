@@ -280,6 +280,15 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
                 r = await dictar(voz_falsa(0.6), s.puerto)
                 self.assertEqual(r["estado"], LISTO)
 
+    async def test_texto_dudoso_espera_a_que_vuelva_el_otro_motor(self):
+        malo = "Llego tarde. " * 8
+        for plan, llega in ((("ok", BIEN), BIEN), (("http", 500), malo.strip())):     # vuelve; o no vuelve nunca
+            async with MotorFalso(("ok", malo)) as a, MotorFalso(("http", 500), *[plan] * 40) as b:
+                m = [http(a, "a"), http(b, "b", corta=Cortacircuitos(fallas=99))]
+                async with Arnes(*m, insistir_s=1.6) as s:
+                    r = await dictar(voz_falsa(8), s.puerto)
+                    self.assertEqual((r["estado"], r["texto"]), (LISTO, llega))
+
     async def test_salud(self):
         def ver(p):
             try:

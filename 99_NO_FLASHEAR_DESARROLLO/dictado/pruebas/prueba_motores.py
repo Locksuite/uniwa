@@ -115,12 +115,28 @@ class Orden(unittest.TestCase):
         feliz = "Feliz cumple, " * 6 + "te quiero mucho, nos vemos el sábado a la noche"
         for t, voz in (("Hasta la próxima", 0.9), ("Más información en www.anses.gob.ar", 2.5), (feliz, 8), ("Gracias por su atención", 1.2)):
             self.assertEqual(correr(Cadena([M("a", t), M("b", t + ".")]), voz=voz)[0].texto, t, "dos coinciden")
-            self.assertEqual(correr(Cadena([M("a", t), M("b", MotorError("500"))]), voz=voz)[0].texto, t, "uno solo, y cuadra")
+            c = Cadena([M("a", t), M("b", MotorError("500"))])
+            with self.assertRaises(SinMotores) as e:          # el otro puede volver: insistir antes de creerle a uno solo
+                correr(c, voz=voz)
+            self.assertEqual(e.exception.respaldo.texto, t)
+            self.assertEqual(correr(Cadena([M("a", t)]), voz=voz)[0].texto, t, "es el unico motor, y cuadra")
         with self.assertRaises(SinVoz):              # 8 s de ruido: ni coinciden ni cuadra
             correr(Cadena([M("a", "Música"), M("b", "Gracias por su atención.")]), voz=5.5)
         with self.assertRaises(SinVoz):
             correr(Cadena([M("a", "Gracias por ver el video."), M("b", "¡Gracias por ver el vídeo!")]), voz=8)
         self.assertEqual(correr(Cadena([M("a", "Dale"), M("b", "Gracias por ver el video."), M("c", "Dale")]), voz=8)[0].texto, "Dale")
+
+    def test_la_despedida_de_un_video_se_saca_solo_si_nadie_mas_la_escucho(self):
+        con, sin = "Te mandé el del acto. Gracias por ver el video.", "Te mandé el del acto."
+        t = lambda *ms: correr(Cadena([M(str(i), x) for i, x in enumerate(ms)]), voz=3.5)[0].texto
+        self.assertEqual(t(con, con), con, "los dos la escucharon: se dijo")
+        otro = "Te mande el del acto. ¡Gracias por ver el video!"
+        self.assertEqual(t(con, otro), con, "escrito distinto, pero tambien la escucho")
+        self.assertEqual(t(con, sin), sin)
+        self.assertEqual(t(con), sin, "uno solo: es el invento mas comun")
+        self.assertEqual(t(con, MotorError("500")), sin)
+        for corto in ("Gracias por ver mi video.", "Nos vemos en el próximo video."):
+            self.assertEqual(correr(Cadena([M("a", corto), M("b", corto)]), voz=1.6)[0].texto, corto)
 
     def test_repetir_la_pista_no_es_transcribir(self):
         from vd_servidor.config import PISTA
@@ -286,10 +302,6 @@ class Texto(unittest.TestCase):
             ("-5 grados hace", "-5 grados hace"),
             ("Dale 😀 joya 👍🏽", "Dale joya"),
             ("Te aviso. Subtítulos por la comunidad de Amara.org", "Te aviso."),
-            ("Llego a las ocho. ¡Gracias por ver el video!", "Llego a las ocho."),
-            ("Mandame el link. No olvides suscribirte al canal.", "Mandame el link."),
-            ("Gracias por ver el video de Tomi, está hermoso", "Gracias por ver el video de Tomi, está hermoso"),
-            ("Acordate de suscribirte al canal de Juan", "Acordate de suscribirte al canal de Juan"),
             ("Poné los subtítulos en español que la comunidad los subió. Dale", "Poné los subtítulos en español que la comunidad los subió. Dale"),
             ("Más información en www.anses.gob.ar, fijate ahí", "Más información en www.anses.gob.ar, fijate ahí"),
             ("cafe\u0301 con n\u0303oquis", "café con ñoquis"),
@@ -299,6 +311,13 @@ class Texto(unittest.TestCase):
             self.assertEqual(texto.limpiar(crudo), bien)
             self.assertEqual(texto.limpiar(texto.limpiar(crudo)), texto.limpiar(crudo), "limpiar dos veces da lo mismo")
 
+    def test_sin_despedida(self):
+        for t, bien in (("Llego a las ocho. ¡Gracias por ver el video!", "Llego a las ocho."),
+                        ("Mandame el link. No olvides suscribirte al canal. Nos vemos en el próximo video.", "Mandame el link."),
+                        ("Gracias por ver el video de Tomi, está hermoso", None), ("Acordate de suscribirte al canal de Juan", None)):
+            self.assertEqual(texto.sin_despedida(t), bien or t)
+            self.assertEqual(texto.motivo_rechazo(t, 4, 3), texto.COLA if bien else None)
+
     def test_corta_en_palabra_entera(self):
         t = texto.limpiar("palabra " * 400)
         self.assertLessEqual(len(t), 2600)
@@ -307,7 +326,7 @@ class Texto(unittest.TestCase):
     def test_rechazos(self):
         r = texto.motivo_rechazo
         self.assertEqual(r("", 3, 2), "vacio")
-        self.assertEqual(r("¡Suscríbete al canal!", 2, 0.3), "vacio")
+        self.assertEqual(r("¡Suscríbete al canal!", 2, 0.3), texto.FRASE)
         self.assertEqual(r("no sé " * 9, 9, 8), "repeticion")
         self.assertEqual(r("palabras distintas que nadie puede decir en tan poquito tiempo", 0.6, 0.5), "demasiado texto para ese audio")
         for mal in ("Subtítulos por la comunidad", "Más información en www.alimmenta.com", "Subtitles by John Doe",

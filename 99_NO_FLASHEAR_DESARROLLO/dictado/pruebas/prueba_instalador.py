@@ -62,13 +62,13 @@ class Instalador(unittest.TestCase):
         (self.t / (n + "_datos")).mkdir()
         return d
 
-    def correr(self, d, *args):
+    def correr(self, d, *args, salud=0, dejar=False):
         datos = self.t / (d.name + "_datos")
-        env = dict(os.environ, PATH=f"{self.t / 'bin'}:{os.environ['PATH']}", VD_DATOS=str(datos), VD_SALUD=str(comun.puerto_libre()), CADA="0.2", ESPERA="60")
+        env = dict(os.environ, PATH=f"{self.t / 'bin'}:{os.environ['PATH']}", VD_DATOS=str(datos), VD_SALUD=str(salud or comun.puerto_libre()), CADA="0.2", ESPERA="60")
         for k in ("GROQ_API_KEY", "OPENAI_API_KEY"):
             env.pop(k, None)
         r = subprocess.run(["sh", str(d / "instalar.sh"), *args], cwd="/", env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=50)
-        if (datos / "pid").exists():
+        if (datos / "pid").exists() and not dejar:
             pid = int((datos / "pid").read_text())
             (datos / "pid").unlink()
             os.killpg(pid, 15)
@@ -105,6 +105,19 @@ class Instalador(unittest.TestCase):
             nuevo = nuevo if op is None else r.stdout[r.stdout.index("DICTADO1"):].splitlines()[0]
         self.assertEqual((tel("a"), len(tel("a"))), (tel("b"), 1))
         self.assertNotEqual(tel("a"), ta)
+        ta = tel("a")
+        for mal in (("--sms", "DICTADO1 mal escrito"), ("--direccion", "203.0.113.7")):    # un error no deja al servidor sin telefonos
+            self.assertNotEqual(self.correr(a, "--nueva-clave", *mal).returncode, 0)
+            self.assertEqual(tel("a"), ta)
+        p = comun.puerto_libre()
+        self.correr(a, salud=p, dejar=True)
+        antes = (self.t / "a_datos" / "llamadas").read_text()
+        r = self.correr(a, "--estado", salud=p)
+        self.assertEqual((r.returncode, r.stdout), (0, "Estado: bien\n  - openai: falta la variable OPENAI_API_KEY\n"), r.stderr)
+        nuevas = (self.t / "a_datos" / "llamadas").read_text()[len(antes):]
+        self.assertIn("exec", nuevas)
+        self.assertNotRegex(nuevas, r"compose (up|build|run)\b", "mirar el estado no reinicia nada")
+        self.assertIn("no contesta", self.correr(a, "--estado").stdout)
 
     def test_errores_que_se_entienden(self):
         d = self.servidor("c")

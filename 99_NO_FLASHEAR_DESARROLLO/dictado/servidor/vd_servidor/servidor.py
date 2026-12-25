@@ -151,10 +151,16 @@ class Servidor:
                 self.cuenta["sin_voz"] += 1
                 log.info("telefono=%s segundos=%.1f sin voz", quien, a.segundos)
                 return
-            espera = 1.0
+            espera, respaldo = 1.0, None
             while True:
                 try:
-                    r = await self.cadena.transcribir(a, max(voz, 0.2), self.cfg.idioma or d.idioma, self.cfg.pista)
+                    try:
+                        r = await self.cadena.transcribir(a, max(voz, 0.2), self.cfg.idioma or d.idioma, self.cfg.pista)
+                    except SinMotores as e:
+                        respaldo = e.respaldo or respaldo
+                        if not respaldo or time.monotonic() - t0 + espera <= self.cfg.insistir_s:
+                            raise
+                        r = respaldo           # nadie dio algo mejor en todo este tiempo: que decida quien lo dicto
                     d.texto, d.motor, d.estado = r.texto, r.motor, HECHO
                     self.cuenta["ok"] += 1
                     self.ultimo_ok = time.time()

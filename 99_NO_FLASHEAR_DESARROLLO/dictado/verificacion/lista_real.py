@@ -243,18 +243,30 @@ class Bandeja:
         self.revisar("informe de entrega")
 
     def reintentos(self):
-        """Falla pasajera: Stock insiste 3 veces solo. Recien la cuarta es un fallido."""
-        e, log = self.e, []
-        op = e.alloc(0x1600); w = lambda a, v: e.uc.mem_write(a, struct.pack("<I", v))
-        e.uc.mem_write(op, b"\0" * 0x1600)
-        w(0x81AD2244 + 8, op); w(op + 0x1504, 3); w(op + 0x14BC, 0xB); e.uc.mem_write(op + 1, b"\x03")
-        e.hook(0x88B40E80, lambda e: (log.append("reintenta"), e.ret(0)))
-        e.hook(0x88B40AE2, lambda e: (log.append("fallo"), e.ret(0)))
-        e.hook(self.sim["sms_v2_on_send_cnf"], lambda e: (log.append(("aviso", e.r(0))), e.ret(0)))
-        sig = e.alloc(0x40); e.uc.mem_write(sig, b"\0" * 0x40); w(sig + 0x10, 1); w(sig + 0x1C, 0x29)
-        for _ in range(4):
-            self.t.llamar(self.sim["sms_v2_hook_send_cnf"] | 1, sig)
-        assert log == ["reintenta"] * 3 + ["fallo", ("aviso", 0)], log
+        """Falla pasajera: Stock insiste 3 veces solo y recien la cuarta es un fallido. Tambien si el SMS espero su
+        turno detras de otro (estado 2). Solo se reemplaza el ultimo paso, el pedido al modem (0x88b3f968)."""
+        e, actual = self.e, 0x81AD2244 + 8
+        w = lambda a, v: e.uc.mem_write(a, struct.pack("<I", v))
+        for estado, copia, modem, bien in ((3, 0, 0, ["modem"] * 3 + ["fallo", ("aviso", 0)]),
+                                           (2, 0, 0, ["modem"] * 3 + ["fallo", ("aviso", 0)]),
+                                           (2, 1, 0, [("aviso", 0)] * 3 + ["fallo", ("aviso", 0)]),      # Stock no lo reintenta
+                                           (3, 0, 9, ["modem", "error en pantalla", ("aviso", 0)])):     # ni lo pudo pedir
+            log = []
+            op = e.alloc(0x1600); e.uc.mem_write(op, b"\0" * 0x1600); w(0x81AD2244 + 4, 1)
+            w(actual, op); w(op + 0x1504, estado); w(op + 0x14BC, 0xB); e.uc.mem_write(op + 1, b"\x03"); e.uc.mem_write(op + 0x1C, bytes([copia]))
+            e.hook(0x88B3F968, lambda e: (log.append("modem"), e.ret(modem)))
+            e.hook(0x885C90E4, lambda e: (log.append("error en pantalla"), e.ret(0)))
+            e.hook(0x8805F228, lambda e: e.ret(0))
+            e.hook(0x8809E444, lambda e: e.ret(0))       # libera la operacion: aca no vino del heap de Stock
+            e.hook(0x88B40AE2, lambda e: (log.append("fallo"), e.ret(0)))
+            e.hook(self.sim["sms_v2_on_send_cnf"], lambda e: (log.append(("aviso", e.r(0))), e.ret(0)))
+            sig = e.alloc(0x40); e.uc.mem_write(sig, b"\0" * 0x40); w(sig + 0x10, 1); w(sig + 0x1C, 0x29)
+            while len(log) < len(bien):
+                antes = len(log)
+                self.t.llamar(self.sim["sms_v2_hook_send_cnf"] | 1, sig)
+                assert len(log) > antes, f"estado {estado}: Stock no reintento y nadie aviso {log}"
+            assert log == bien, (estado, copia, modem, log)
+        w(actual, 0); w(0x81AD2244 + 4, 0)
 
 
 def main():

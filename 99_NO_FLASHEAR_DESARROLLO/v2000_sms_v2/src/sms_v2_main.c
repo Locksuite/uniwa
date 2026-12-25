@@ -397,6 +397,7 @@ uint32 sms_v2_hook_bootread_me(uint16 rec_id, uint32 *time_ptr) {
 
 #ifndef V2000_HOST_SIM /* de aca en adelante: trampolines ARM y direcciones crudas de Stock */
 /* --- Hook 5: Signal Switch Wrappers (Send CNF / Incoming MT / Status Report) --- */
+#define SMS_OP_ESTADO(op) ((uint32 *)((op) + 0x1504u)) /* 1 guardando, 2 en espera, 3 mandando, 4 no se pudo */
 void sms_v2_hook_send_cnf(const uint8 *sig) {
     typedef void (*FnStockSendCnf)(const void *);
     typedef uint8 *(*FnCurOp)(uint32 tipo);
@@ -412,12 +413,17 @@ void sms_v2_hook_send_cnf(const uint8 *sig) {
          * si falta alguna, con su misma pregunta: 0x88b40962 usa esta para decidir. */
         if (op && cause == 0u && ((FnHasNext)0x88b3f769u)(op + 0x1cu)) sigue = 1u;
         if (op) quedan = op[1];
+        /* 0x88b40e80 solo reintenta con estado 3 ("mandando"). A un SMS que espero su turno detras de otro, Stock
+         * lo manda dejandolo en 2 ("en espera"): sin reintento y sin aviso. Sin copia guardada (+0x1c), el que
+         * no espero va en 3 (0x88b402b8): ponerlo igual. */
+        if (op && cause != 0u && op == *actual && op[0x1cu] == 0u && *SMS_OP_ESTADO(op) == 2u) *SMS_OP_ESTADO(op) = 3u;
     }
     ((FnStockSendCnf)0x88b40f37u)(sig);
     if (!sig || sigue) return;
     /* Con señal mala Stock insiste solo hasta 3 veces (0x88b42108 gasta uno de op[1] y vuelve a mandar): todavia
      * no fallo. Ofrecer ahora la otra SIM podia mandarlo dos veces. */
-    if (op && cause != 0u && quedan > 0u && *actual == op && op[1] == (uint8)(quedan - 1u)) return;
+    if (op && cause != 0u && quedan > 0u && *actual == op && op[1] == (uint8)(quedan - 1u) &&
+        *SMS_OP_ESTADO(op) == 3u) return;
     sms_v2_on_send_cnf((cause == 0u) ? 1u : 0u, sim);
 }
 

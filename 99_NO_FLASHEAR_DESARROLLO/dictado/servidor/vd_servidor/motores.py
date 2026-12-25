@@ -5,6 +5,7 @@ falla se pasa al siguiente en el acto, si tarda se lanza el siguiente EN PARALEL
 que conteste algo creible. Un motor que viene fallando se saltea un rato (cortacircuitos). El ultimo
 es local y no tiene cuotas ni depende de internet: es el piso que evita quedarse sin dictado."""
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -36,7 +37,7 @@ class SinVoz(Exception):
 
 
 class SinMotores(Exception):
-    pass
+    respaldo: "Resultado | None" = None      # texto dudoso, para cuando ya no quede tiempo de insistir
 
 
 @dataclass
@@ -458,18 +459,25 @@ class Cadena:
         log.warning("motor=%s fallo: %s", m.nombre, motivo)
 
     @staticmethod
-    def _respaldo(guardados: list, contestaron: int, voz: float) -> Resultado | None:
-        """Ningun motor dio un texto creible. Antes de decir "no se escucho nada": si dos coinciden, es eso; si
-        dijeron poco (ruido de fondo), lo mas largo; y si contesto uno solo, vale si el largo cuadra con la voz."""
-        for i, (_, r) in enumerate(guardados):
+    def _respaldo(guardados: list, contestaron: int, voz: float) -> tuple[Resultado | None, bool]:
+        """Ningun motor dio un texto creible: elegir entre los dudosos antes de decir "no se escucho nada".
+        El segundo valor dice si alcanza ya, o si conviene insistir con los motores que fallaron."""
+        for i, (mot, r) in enumerate(guardados):     # dos coinciden: es eso
+            if mot == texto.FRASE and not texto.cuadra(r.texto, voz):
+                continue                             # las frases inventadas tambien coinciden: que dure lo que se hablo
             if any(texto.igual(r.texto, x.texto) for _, x in guardados[i + 1:]):
-                return r
+                return r, True
+        colas = [r for mot, r in guardados if mot == texto.COLA]
+        if len(colas) > 1:
+            return colas[0], True                    # los dos escucharon la despedida: se dijo
+        if colas:
+            return dataclasses.replace(colas[0], texto=texto.sin_despedida(colas[0].texto)), True
         pocos = [r for mot, r in guardados if mot == texto.POCO]
-        if pocos:
-            return max(pocos, key=lambda r: len(r.texto))
+        if pocos:                                    # ruido de fondo: lo mas largo
+            return max(pocos, key=lambda r: len(r.texto)), True
         if contestaron == 1 and guardados and texto.cuadra(guardados[0][1].texto, voz):
-            return guardados[0][1]
-        return None
+            return guardados[0][1], False
+        return None, False
 
     def ventaja_para(self, a: Audio) -> float:
         return self.ventaja + a.segundos * 0.02      # dos minutos de audio son 4 MB para subir
@@ -522,14 +530,16 @@ class Cadena:
                 t.cancel()
             if tareas:
                 await asyncio.gather(*tareas, return_exceptions=True)
-        r = self._respaldo(guardados, dudosos, voz)
-        if r:
+        r, alcanza = self._respaldo(guardados, dudosos, voz)
+        if r and (alcanza or not fallas):
             return r
         if dudosos and not fallas:
             raise SinVoz("ningun motor entendio palabras")
-        if dudosos and voz < 0.6:
+        if dudosos and not r and voz < 0.6:
             raise SinVoz("casi no hay voz")
-        raise SinMotores(f"fallaron {fallas} motores")
+        e = SinMotores(f"fallaron {fallas} motores")
+        e.respaldo = r
+        raise e
 
 
 class _Dudoso(MotorError):
