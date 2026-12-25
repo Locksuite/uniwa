@@ -6,6 +6,7 @@ que conteste algo creible. Un motor que viene fallando se saltea un rato (cortac
 es local y no tiene cuotas ni depende de internet: es el piso que evita quedarse sin dictado."""
 import asyncio
 import dataclasses
+import io
 import json
 import logging
 import os
@@ -168,7 +169,7 @@ class MotorHTTP(Motor):
 
     async def transcribir(self, a: Audio, idioma: str, pista: str) -> str:
         f = aiohttp.FormData()
-        f.add_field("file", a.wav(), filename="dictado.wav", content_type="audio/wav")
+        f.add_field("file", io.BytesIO(a.wav()), filename="dictado.wav", content_type="audio/wav")
         f.add_field("model", self.modelo)
         f.add_field("response_format", "json")
         if self.estilo == "gpt":

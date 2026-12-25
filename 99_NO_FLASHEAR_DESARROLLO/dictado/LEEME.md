@@ -21,6 +21,8 @@ La última fila importa: **con un solo servidor, ese servidor es el punto débil
 
 ## Instalación, paso a paso
 
+> **Alternativa sin VPS (Cloudflare Workers):** si ya tenés un dominio en Cloudflare (por ejemplo `locksuite.download`), podés desplegar el Worker de [`cloudflare_worker/`](cloudflare_worker/README.md) con un solo comando (`CLOUDFLARE_API_TOKEN=... sh cloudflare_worker/deploy.sh`). Usa WebSocket sobre HTTP plano en el puerto `8080` con el mismo cifrado extremo a extremo ChaCha20-Poly1305 y la cadena Groq → OpenAI → Workers AI.
+
 Hace falta alquilar un servidor chico (un "VPS") con **Ubuntu 24.04** e IP fija, que queda siempre prendido. Con el motor local, que es el que no depende de nadie, conviene 4 núcleos, 8 GB de RAM y 40 GB de disco (es una estimación: falta medirla).
 
 1. Crear el VPS y anotar su IP. Si la empresa tiene un firewall en su página, abrir ahí el puerto **TCP 7411**. El 7412 no se abre.

@@ -72,7 +72,7 @@ class Rom(unittest.IsolatedAsyncioTestCase):
     async def correr(self, prueba, servidor, puerto, texto=CORTO, dire="dictado.prueba", secreto=SECRETO, factor=20, semilla=None):
         env = dict(os.environ, **({"SEMILLA": str(semilla)} if semilla is not None else {}))
         p = await asyncio.create_subprocess_exec(
-            str(self.bin), prueba, sms_configuracion(f"{dire}:{puerto}", secreto), str(self.voz), texto, str(factor),
+            str(self.bin), prueba, sms_configuracion(dire if ":" in dire else f"{dire}:{puerto}", secreto), str(self.voz), texto, str(factor),
             *([self.capturas] if self.capturas else []), cwd=ROM / "host_sim", env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         try:
@@ -102,7 +102,11 @@ class Rom(unittest.IsolatedAsyncioTestCase):
         await self.grupo("corte", "sin_senal", "error_y_reintento", "datos_apagados", "pdp_mudo", "bloqueante", "dns_lento", "lleno")
 
     async def test_el_telefono_falla(self):
-        await self.grupo("cancelar", "microfono", "memoria", "config_mala", "sin_voz", dict(prueba="clave_mala", secreto=bytes(16)))
+        await self.grupo(
+            "cancelar", "microfono", "memoria", "config_mala", "sin_voz",
+            dict(prueba="clave_mala", secreto=bytes(16)),
+            dict(prueba="dos_servidores", dire="uno.ejemplo:7411,dos.ejemplo:8080"),
+        )
 
     async def test_al_azar(self):
         await self.grupo(*(dict(prueba="azar", semilla=i, factor=60) for i in range(int(os.environ.get("SEMILLAS", "6")))))

@@ -37,6 +37,12 @@ _Static_assert(PCM_TOTAL * 2u < 64000u, "anillo de microfono");
 #define CON_ABRE         3u
 #define CON_LISTA        4u
 #define CON_MAL          5u
+#define CON_WS_TX        6u             /* enviando pedido HTTP Upgrade WebSocket */
+#define CON_WS_RX        7u             /* esperando respuesta 101 Switching Protocols */
+
+#define WS_TX_CAP        1536u          /* marco binario max 1480 + cabeceras, o pedido Upgrade */
+#define WS_RX_CAP        2048u          /* cabeceras 101 + buffer de lectura WS */
+#define WS_PAYLOAD_MAX   1480u          /* VD_REG_MAX (1418) cabe entero en un solo marco */
 
 #define SIN_SOCKET       0xFFFFFFFFu
 #define ERR_ESPERAR      35             /* EWOULDBLOCK */
@@ -84,7 +90,27 @@ typedef struct {
     uint32   t_dns;
     uint32   ip[VD_CONF_HOSTS]; /* en orden de red; 0 = sin resolver */
     uint32   t_online;
+
+    /* WebSocket RFC 6455 (solo se reserva si algun servidor usa puerto HTTP de Cloudflare) */
+    uint8   *ws_mem;            /* WS_TX_CAP (envio) + WS_RX_CAP (recepcion) */
+    uint8    ws_on;             /* 1 = la conexion actual usa WebSocket */
+    uint8    ws_in_op;
+    uint8    ws_in_masked;
+    uint8    ws_pong_pend;
+    uint8    ws_pong_len;
+    uint8    ws_ctrl_pos;
+    uint8    ws_in_mask[4];
+    uint32   ws_tx_off, ws_tx_len;
+    uint32   ws_rx_off, ws_rx_len;
+    uint32   ws_in_rem, ws_in_pos;
+    uint8    ws_pong[125];
 } VoiceRed;
+
+/* Puertos HTTP sin TLS que reenvia el proxy de Cloudflare (y WebSocket sobre HTTP). */
+static uint8 es_puerto_ws(uint16 pto) {
+    return (pto == 80u || pto == 8080u || pto == 8880u ||
+            pto == 2052u || pto == 2082u || pto == 2086u || pto == 2095u) ? 1u : 0u;
+}
 
 /* ---------------- Estado en el Runtime ---------------- */
 static VoiceRed *red(void) {
@@ -106,15 +132,25 @@ static uint8 conf_leer(VdConf *o) {
 
 uint8 sms_v2_voice_cfg_is(const wchar *t, uint16 n) { return vd_conf_es(t, n); }
 
-/* Valida el SMS y arma "servidor:puerto" para mostrar. guardar = 1: ademas lo deja activo */
+/* Valida el SMS y arma "servidor[:puerto]" (o ambos con " y ") para mostrar. guardar = 1: lo deja activo */
 uint8 sms_v2_voice_cfg_apply(const wchar *t, uint16 n, wchar *host_out, uint16 cap, uint8 guardar) {
     RedNv v;
     sdk_SCI_MEMCLR(&v, (uint32)sizeof(v));
     if (!vd_conf_leer(t, n, &v.conf)) return 0u;
     if (host_out && cap > 0u) {
-        uint16 i = 0u;
-        while (v.conf.host[0][i] && i + 1u < cap) { host_out[i] = (wchar)(uint8)v.conf.host[0][i]; i++; }
-        host_out[i] = 0u;
+        uint16 pos = 0u;
+        for (uint16 k = 0u; k < v.conf.n; k++) {
+            if (k > 0u) {
+                static const char sep[] = " y ";
+                for (uint16 j = 0u; sep[j] && pos + 1u < cap; j++) {
+                    host_out[pos++] = (wchar)(uint8)sep[j];
+                }
+            }
+            for (uint16 i = 0u; v.conf.host[k][i] && pos + 1u < cap; i++) {
+                host_out[pos++] = (wchar)(uint8)v.conf.host[k][i];
+            }
+        }
+        host_out[pos] = 0u;
     }
     if (!guardar) return 1u;
     SmsV2Runtime *rt = sms_v2_rt();
@@ -150,12 +186,13 @@ static uint32 mic_isr(uint32 n) {
 
 static void o_mic_stop(void *u) { /* mismo orden que el grabador nativo: parar, sacar el aviso, cerrar */
     VoiceRed *r = (VoiceRed *)u;
+    r->mic_on = 0u;
+    __asm__ volatile("" ::: "memory");
     if (r->h_rec) {
         (void)sdk_AUDIO_Stop(r->h_rec);
         if (r->cb_reg) ((uint32 (*)(uint32))r->dev[0xFCu / 4u])(r->cb_reg);
         (void)sdk_AUDIO_Close(r->h_rec);
     }
-    r->mic_on = 0u;
     r->h_rec = 0u;
     r->cb_reg = 0u;
 }
@@ -300,12 +337,136 @@ static void pdp_paso(VoiceRed *r, uint32 t) {
     }
 }
 
-/* ---------------- Sockets (sin bloquear) ---------------- */
+/* ---------------- Sockets (sin bloquear + WebSocket RFC 6455) ---------------- */
+static void o_entropy(void *u, uint8 *o, uint32 n);
+
+static void ws_reset(VoiceRed *r) {
+    r->ws_on = 0u;
+    r->ws_in_op = 0u;
+    r->ws_in_masked = 0u;
+    r->ws_pong_pend = 0u;
+    r->ws_pong_len = 0u;
+    r->ws_ctrl_pos = 0u;
+    r->ws_tx_off = 0u;
+    r->ws_tx_len = 0u;
+    r->ws_rx_off = 0u;
+    r->ws_rx_len = 0u;
+    r->ws_in_rem = 0u;
+    r->ws_in_pos = 0u;
+}
+
+static uint32 ws_put(uint8 *dst, uint32 pos, uint32 cap, const char *s) {
+    while (*s && pos < cap) dst[pos++] = (uint8)*s++;
+    return pos;
+}
+
+static uint32 ws_put_u16(uint8 *dst, uint32 pos, uint32 cap, uint16 v) {
+    char d[6];
+    uint32 n = 0u;
+    if (v == 0u) d[n++] = '0';
+    while (v > 0u && n < 5u) { d[n++] = (char)('0' + (v % 10u)); v = (uint16)(v / 10u); }
+    while (n > 0u && pos < cap) dst[pos++] = (uint8)d[--n];
+    return pos;
+}
+
+static uint32 ws_put_b64_16(uint8 *dst, uint32 pos, uint32 cap, const uint8 *in) {
+    static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (uint32 i = 0u; i < 16u; i += 3u) {
+        uint32 a = in[i];
+        uint32 b = (i + 1u < 16u) ? in[i + 1u] : 0u;
+        uint32 c = (i + 2u < 16u) ? in[i + 2u] : 0u;
+        uint32 t = (a << 16) | (b << 8) | c;
+        if (pos < cap) dst[pos++] = (uint8)kB64[(t >> 18) & 63u];
+        if (pos < cap) dst[pos++] = (uint8)kB64[(t >> 12) & 63u];
+        if (pos < cap) dst[pos++] = (i + 1u < 16u) ? (uint8)kB64[(t >> 6) & 63u] : (uint8)'=';
+        if (pos < cap) dst[pos++] = (i + 2u < 16u) ? (uint8)kB64[t & 63u] : (uint8)'=';
+    }
+    return pos;
+}
+
+static void ws_build_upgrade(VoiceRed *r) {
+    uint8 *tx = r->ws_mem;
+    uint8 rnd[16];
+    o_entropy(r, rnd, 16u);
+    uint32 p = 0u;
+    p = ws_put(tx, p, WS_TX_CAP, "GET /vd1 HTTP/1.1\r\nHost: ");
+    p = ws_put(tx, p, WS_TX_CAP, r->conf.host[r->ep]);
+    if (r->conf.puerto[r->ep] != 80u) {
+        p = ws_put(tx, p, WS_TX_CAP, ":");
+        p = ws_put_u16(tx, p, WS_TX_CAP, r->conf.puerto[r->ep]);
+    }
+    p = ws_put(tx, p, WS_TX_CAP, "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ");
+    p = ws_put_b64_16(tx, p, WS_TX_CAP, rnd);
+    p = ws_put(tx, p, WS_TX_CAP, "\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    r->ws_tx_off = 0u;
+    r->ws_tx_len = p;
+    r->ws_rx_off = 0u;
+    r->ws_rx_len = 0u;
+}
+
+/* Devuelve 1 si esta bien (quede pendiente o no), -1 si el socket murio. */
+static int32 ws_flush_tx(VoiceRed *r) {
+    uint8 *tx = r->ws_mem;
+    while (r->ws_tx_off < r->ws_tx_len) {
+        int32 k = sdk_sock_send(r->so, tx + r->ws_tx_off, r->ws_tx_len - r->ws_tx_off, 0u);
+        if (k > 0) {
+            r->ws_tx_off += (uint32)k;
+        } else if (k == 0) {
+            return 1;
+        } else {
+            int32 e = sdk_sock_errno(r->so);
+            if (e == ERR_ESPERAR || e == ERR_EN_CURSO || e == ERR_SIN_LUGAR) return 1;
+            return -1;
+        }
+    }
+    r->ws_tx_off = 0u;
+    r->ws_tx_len = 0u;
+    if (r->ws_pong_pend && r->con == CON_LISTA) {
+        uint8 mask[4];
+        uint32 plen = r->ws_pong_len;
+        if (plen > 125u) plen = 125u;
+        o_entropy(r, mask, 4u);
+        tx[0] = 0x8Au; /* FIN + Pong */
+        tx[1] = (uint8)(0x80u | plen);
+        for (uint32 i = 0u; i < 4u; i++) tx[2u + i] = mask[i];
+        for (uint32 i = 0u; i < plen; i++) tx[6u + i] = (uint8)(r->ws_pong[i] ^ mask[i & 3u]);
+        r->ws_tx_off = 0u;
+        r->ws_tx_len = 6u + plen;
+        r->ws_pong_pend = 0u;
+        while (r->ws_tx_off < r->ws_tx_len) {
+            int32 k = sdk_sock_send(r->so, tx + r->ws_tx_off, r->ws_tx_len - r->ws_tx_off, 0u);
+            if (k > 0) r->ws_tx_off += (uint32)k;
+            else if (k == 0) return 1;
+            else {
+                int32 e = sdk_sock_errno(r->so);
+                if (e == ERR_ESPERAR || e == ERR_EN_CURSO || e == ERR_SIN_LUGAR) return 1;
+                return -1;
+            }
+        }
+        r->ws_tx_off = 0u;
+        r->ws_tx_len = 0u;
+    }
+    return 1;
+}
+
+static uint8 ws_is_101(const uint8 *b, uint32 n) {
+    if (n < 12u) return 0u;
+    if (b[0] != 'H' || b[1] != 'T' || b[2] != 'T' || b[3] != 'P' || b[4] != '/' || b[5] != '1' || b[6] != '.') return 0u;
+    uint32 i = 7u;
+    while (i < n && b[i] != ' ' && b[i] != '\r' && b[i] != '\n') i++;
+    while (i < n && b[i] == ' ') i++;
+    if (i + 3u > n) return 0u;
+    if (b[i] != '1' || b[i + 1u] != '0' || b[i + 2u] != '1') return 0u;
+    if (i + 3u < n && b[i + 3u] != ' ' && b[i + 3u] != '\r' && b[i + 3u] != '\n') return 0u;
+    return 1u;
+}
+
 static void o_net_close(void *u) {
     VoiceRed *r = (VoiceRed *)u;
     if (r->so != SIN_SOCKET) (void)sdk_sock_close(r->so);
     r->so = SIN_SOCKET;
     r->con = CON_NADA;
+    ws_reset(r);
 }
 
 static int32 o_net_open(void *u, uint8 ep) {
@@ -340,11 +501,52 @@ static uint32 dns(VoiceRed *r, uint32 t) { /* 0 = todavia no */
     return ip;
 }
 
+static int32 ws_step_handshake(VoiceRed *r) {
+    uint8 *rx = r->ws_mem + WS_TX_CAP;
+    if (r->con == CON_WS_TX) {
+        if (ws_flush_tx(r) < 0) { r->con = CON_MAL; return -1; }
+        if (r->ws_tx_off < r->ws_tx_len) return 0;
+        r->con = CON_WS_RX;
+    }
+    if (r->con == CON_WS_RX) {
+        while (r->ws_rx_len < WS_RX_CAP) {
+            int32 k = sdk_sock_recv(r->so, rx + r->ws_rx_len, WS_RX_CAP - r->ws_rx_len, 0u);
+            if (k > 0) {
+                r->ws_rx_len += (uint32)k;
+            } else if (k == 0) {
+                r->con = CON_MAL;
+                return -1;
+            } else {
+                int32 e = sdk_sock_errno(r->so);
+                if (e == ERR_ESPERAR || e == ERR_EN_CURSO) break;
+                r->con = CON_MAL;
+                return -1;
+            }
+        }
+        for (uint32 i = 0u; i + 3u < r->ws_rx_len; i++) {
+            if (rx[i] == '\r' && rx[i + 1u] == '\n' && rx[i + 2u] == '\r' && rx[i + 3u] == '\n') {
+                if (!ws_is_101(rx, i)) { r->con = CON_MAL; return -1; }
+                uint32 end = i + 4u;
+                uint32 rem = r->ws_rx_len - end;
+                for (uint32 j = 0u; j < rem; j++) rx[j] = rx[end + j];
+                r->ws_rx_off = 0u;
+                r->ws_rx_len = rem;
+                r->con = CON_LISTA;
+                return 1;
+            }
+        }
+        if (r->ws_rx_len >= WS_RX_CAP) { r->con = CON_MAL; return -1; }
+        return 0;
+    }
+    return -1;
+}
+
 static int32 o_net_state(void *u) {
     VoiceRed *r = (VoiceRed *)u;
     uint32 t = sdk_GetTickMs();
     if (r->con == CON_LISTA) return 1;
     if (r->con == CON_MAL || r->con == CON_NADA) return -1;
+    if (r->con == CON_WS_TX || r->con == CON_WS_RX) return ws_step_handshake(r);
     if (r->pdp != PDP_SI) return 0;
     if (r->con == CON_ESPERA) { r->con = CON_DNS; r->t_dns = t; }
     if (r->con == CON_DNS) {
@@ -359,9 +561,19 @@ static int32 o_net_state(void *u) {
     uint32 pto = r->conf.puerto[r->ep];
     sa[0] = 2u | ((((pto & 0xFFu) << 8) | (pto >> 8)) << 16); /* familia, puerto en orden de red */
     sa[1] = dns(r, t);
-    if (sdk_sock_connect(r->so, sa, 16u) == 0) { r->con = CON_LISTA; return 1; }
-    int32 e = sdk_sock_errno(r->so);
-    if (e == ERR_YA_CONECTADO) { r->con = CON_LISTA; return 1; }
+    if (!sa[1]) { r->con = CON_DNS; return 0; }
+    int32 rc = sdk_sock_connect(r->so, sa, 16u);
+    int32 e = (rc == 0) ? 0 : sdk_sock_errno(r->so);
+    if (rc == 0 || e == ERR_YA_CONECTADO) {
+        if (es_puerto_ws((uint16)pto) && r->ws_mem) {
+            r->ws_on = 1u;
+            ws_build_upgrade(r);
+            r->con = CON_WS_TX;
+            return ws_step_handshake(r);
+        }
+        r->con = CON_LISTA;
+        return 1;
+    }
     if (e == ERR_EN_CURSO || e == ERR_ESPERAR) return 0;
     r->ip[r->ep] = 0u; /* pudo cambiar: preguntar de nuevo */
     r->con = CON_MAL;
@@ -371,20 +583,149 @@ static int32 o_net_state(void *u) {
 static int32 o_net_send(void *u, const uint8 *p, uint32 n) {
     VoiceRed *r = (VoiceRed *)u;
     if (r->con != CON_LISTA) return -1;
-    int32 k = sdk_sock_send(r->so, p, n, 0u);
-    if (k >= 0) return k;
+    if (!r->ws_on) {
+        int32 k = sdk_sock_send(r->so, p, n, 0u);
+        if (k >= 0) return k;
+        int32 e = sdk_sock_errno(r->so);
+        return (e == ERR_ESPERAR || e == ERR_EN_CURSO || e == ERR_SIN_LUGAR) ? 0 : -1;
+    }
+    if (ws_flush_tx(r) < 0) return -1;
+    if (r->ws_tx_off < r->ws_tx_len) return 0;
+    if (n == 0u) return 0;
+    uint32 chunk = (n > WS_PAYLOAD_MAX) ? WS_PAYLOAD_MAX : n;
+    uint8 *tx = r->ws_mem;
+    uint8 mask[4];
+    o_entropy(r, mask, 4u);
+    uint32 hdr = 0u;
+    tx[hdr++] = 0x82u; /* FIN + Binary */
+    if (chunk < 126u) {
+        tx[hdr++] = (uint8)(0x80u | chunk);
+    } else {
+        tx[hdr++] = 0xFEu; /* masked + 16-bit extended length */
+        tx[hdr++] = (uint8)(chunk >> 8);
+        tx[hdr++] = (uint8)(chunk & 0xFFu);
+    }
+    for (uint32 i = 0u; i < 4u; i++) tx[hdr++] = mask[i];
+    for (uint32 i = 0u; i < chunk; i++) tx[hdr + i] = (uint8)(p[i] ^ mask[i & 3u]);
+    r->ws_tx_off = 0u;
+    r->ws_tx_len = hdr + chunk;
+    if (ws_flush_tx(r) < 0) return -1;
+    return (int32)chunk;
+}
+
+static void ws_rx_compact(VoiceRed *r) {
+    uint8 *rx = r->ws_mem + WS_TX_CAP;
+    if (r->ws_rx_off == 0u) return;
+    uint32 rem = r->ws_rx_len - r->ws_rx_off;
+    for (uint32 i = 0u; i < rem; i++) rx[i] = rx[r->ws_rx_off + i];
+    r->ws_rx_off = 0u;
+    r->ws_rx_len = rem;
+}
+
+static int32 ws_rx_fill(VoiceRed *r) {
+    uint8 *rx = r->ws_mem + WS_TX_CAP;
+    ws_rx_compact(r);
+    if (r->ws_rx_len >= WS_RX_CAP) return 0;
+    int32 k = sdk_sock_recv(r->so, rx + r->ws_rx_len, WS_RX_CAP - r->ws_rx_len, 0u);
+    if (k > 0) { r->ws_rx_len += (uint32)k; return k; }
+    if (k == 0) return -1;
     int32 e = sdk_sock_errno(r->so);
-    return (e == ERR_ESPERAR || e == ERR_EN_CURSO || e == ERR_SIN_LUGAR) ? 0 : -1;
+    return (e == ERR_ESPERAR || e == ERR_EN_CURSO) ? 0 : -1;
 }
 
 static int32 o_net_recv(void *u, uint8 *p, uint32 n) {
     VoiceRed *r = (VoiceRed *)u;
     if (r->con != CON_LISTA) return -1;
-    int32 k = sdk_sock_recv(r->so, p, n, 0u);
-    if (k > 0) return k;
-    if (k == 0) return -1; /* el servidor cerro */
-    int32 e = sdk_sock_errno(r->so);
-    return (e == ERR_ESPERAR || e == ERR_EN_CURSO) ? 0 : -1;
+    if (!r->ws_on) {
+        int32 k = sdk_sock_recv(r->so, p, n, 0u);
+        if (k > 0) return k;
+        if (k == 0) return -1; /* el servidor cerro */
+        int32 e = sdk_sock_errno(r->so);
+        return (e == ERR_ESPERAR || e == ERR_EN_CURSO) ? 0 : -1;
+    }
+    if (ws_flush_tx(r) < 0) return -1;
+    uint8 *rx = r->ws_mem + WS_TX_CAP;
+    uint32 got = 0u;
+    int32 sock_err = 0;
+    while (got < n) {
+        if (r->ws_in_rem > 0u) {
+            if (r->ws_rx_off >= r->ws_rx_len) {
+                int32 f = ws_rx_fill(r);
+                if (f < 0) { sock_err = -1; break; }
+                if (f == 0) break;
+            }
+            uint32 avail = r->ws_rx_len - r->ws_rx_off;
+            uint32 take = (avail < r->ws_in_rem) ? avail : r->ws_in_rem;
+            if (r->ws_in_op == 0u || r->ws_in_op == 1u || r->ws_in_op == 2u) {
+                if (take > n - got) take = n - got;
+                for (uint32 i = 0u; i < take; i++) {
+                    uint8 b = rx[r->ws_rx_off + i];
+                    if (r->ws_in_masked) b = (uint8)(b ^ r->ws_in_mask[(r->ws_in_pos + i) & 3u]);
+                    p[got + i] = b;
+                }
+                got += take;
+            } else if (r->ws_in_op == 9u) {
+                for (uint32 i = 0u; i < take; i++) {
+                    uint8 b = rx[r->ws_rx_off + i];
+                    if (r->ws_in_masked) b = (uint8)(b ^ r->ws_in_mask[(r->ws_in_pos + i) & 3u]);
+                    if (r->ws_ctrl_pos < 125u) r->ws_pong[r->ws_ctrl_pos++] = b;
+                }
+                if (r->ws_in_rem == take) {
+                    r->ws_pong_len = r->ws_ctrl_pos;
+                    r->ws_pong_pend = 1u;
+                    (void)ws_flush_tx(r);
+                }
+            } else if (r->ws_in_op == 8u) {
+                sock_err = -1;
+                r->ws_rx_off += take;
+                r->ws_in_rem -= take;
+                break;
+            }
+            r->ws_rx_off += take;
+            r->ws_in_pos += take;
+            r->ws_in_rem -= take;
+            continue;
+        }
+        /* Leer cabecera de un nuevo marco WS */
+        uint32 avail = r->ws_rx_len - r->ws_rx_off;
+        if (avail < 14u) {
+            int32 f = ws_rx_fill(r);
+            if (f < 0) sock_err = -1;
+            avail = r->ws_rx_len - r->ws_rx_off;
+        }
+        if (avail < 2u) break;
+        const uint8 *h = rx + r->ws_rx_off;
+        uint8 op = (uint8)(h[0] & 0x0Fu);
+        uint8 masked = (uint8)((h[1] >> 7) & 1u);
+        uint32 len7 = (uint32)(h[1] & 0x7Fu);
+        uint32 hdr = 2u + ((len7 == 126u) ? 2u : ((len7 == 127u) ? 8u : 0u)) + (masked ? 4u : 0u);
+        if (avail < hdr) break;
+        uint32 plen = len7;
+        uint32 mp = 2u;
+        if (len7 == 126u) {
+            plen = ((uint32)h[2] << 8) | (uint32)h[3];
+            mp = 4u;
+        } else if (len7 == 127u) {
+            if (h[2] || h[3] || h[4] || h[5]) { sock_err = -1; break; }
+            plen = ((uint32)h[6] << 24) | ((uint32)h[7] << 16) | ((uint32)h[8] << 8) | (uint32)h[9];
+            mp = 10u;
+        }
+        if (masked) {
+            for (uint32 i = 0u; i < 4u; i++) r->ws_in_mask[i] = h[mp + i];
+        }
+        r->ws_rx_off += hdr;
+        r->ws_in_op = op;
+        r->ws_in_masked = masked;
+        r->ws_in_rem = plen;
+        r->ws_in_pos = 0u;
+        r->ws_ctrl_pos = 0u;
+        if (plen == 0u) {
+            if (op == 9u) { r->ws_pong_len = 0u; r->ws_pong_pend = 1u; (void)ws_flush_tx(r); }
+            else if (op == 8u) { sock_err = -1; break; }
+        }
+    }
+    if (got > 0u) return (int32)got;
+    return sock_err ? -1 : 0;
 }
 
 /* ---------------- Reloj y azar ---------------- */
@@ -441,6 +782,7 @@ static void soltar(SmsV2Runtime *rt) {
     pdp_soltar(r);
     luz(r, 0u);
     rt->voice_red = PNULL;              /* desde aca ni la interrupcion ni MMIPDP lo ven */
+    if (r->ws_mem) sdk_SCI_FREE(r->ws_mem, __FILE__, __LINE__);
     if (r->ring) sdk_SCI_FREE(r->ring, __FILE__, __LINE__);
     if (r->pcm) sdk_SCI_FREE(r->pcm, __FILE__, __LINE__);
     sdk_SCI_MEMCLR(r, (uint32)sizeof(*r)); /* lleva la clave */
@@ -475,6 +817,14 @@ static uint8 b_start(void) {
     if (!r->ring) { soltar(rt); return 0u; }
     sdk_SCI_MEMCLR(r->pcm, pcm_b);
     if (!conf_leer(&r->conf)) { rt->voice_cfg = 1u; soltar(rt); rt->voice_red_err = VOICE_ERR_KEY; return 0u; }
+    uint8 usa_ws = 0u;
+    for (uint8 i = 0u; i < r->conf.n && i < VD_CONF_HOSTS; i++) {
+        if (es_puerto_ws(r->conf.puerto[i])) usa_ws = 1u;
+    }
+    if (usa_ws) {
+        r->ws_mem = (uint8 *)sdk_SCI_ALLOCA(WS_TX_CAP + WS_RX_CAP, __FILE__, __LINE__);
+        if (!r->ws_mem) { soltar(rt); return 0u; }
+    }
 
     VdConfig k;
     sdk_SCI_MEMCLR(&k, (uint32)sizeof(k));

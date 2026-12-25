@@ -3,8 +3,9 @@
 El teléfono manda la voz cifrada por TCP mientras se habla y recibe el texto. Está pensado para 4G que se corta: todo se puede reanudar y nada se cobra ni se transcribe dos veces.
 
 - Cliente: `../v2000_sms_v2/src/voz/` (C sin libc, cero `.data`/`.bss`).
-- Servidor: `servidor/vd_servidor/` (`sesion.py` es el protocolo solo, sin red).
+- Servidor: `servidor/vd_servidor/` (`sesion.py` es el protocolo solo, sin red) y `cloudflare_worker/` (Worker serverless por WebSocket).
 - Todos los números van en little endian. Puerto por defecto: TCP 7411.
+- **Transporte WebSocket (RFC 6455):** en los 7 puertos HTTP planos proxied de Cloudflare (`80`, `8080`, `8880`, `2052`, `2082`, `2086`, `2095`), `sms_v2_voice_red.c` encapsula automáticamente el flujo cifrado `VD1` en marcos binarios WebSocket (`GET /vd1`, enmascarado cliente→servidor). El servidor Python autodetecciona `GET ` en el mismo puerto que TCP `7411`.
 
 ## 1. Saludo y claves
 

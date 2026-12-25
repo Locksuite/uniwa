@@ -225,7 +225,7 @@ static void ask_voice_cfg(SmsV2Runtime *rt) {
     wchar *b = rt->scratch_w2;
     uint16 n = 0u;
     while (q[n]) { b[n] = q[n]; n++; }
-    if (!sms_v2_voice_cfg_apply(m->body, m->body_len, &b[n], 60u, 0u)) { voice_cfg_toast(0u); return; }
+    if (!sms_v2_voice_cfg_apply(m->body, m->body_len, &b[n], 110u, 0u)) { voice_cfg_toast(0u); return; }
     while (b[n]) n++;
     static const wchar f[] = { ' ','p','a','r','a',' ','e','s','c','r','i','b','i','r','l','a','?',0 };
     for (uint16 i = 0u; f[i]; i++) b[n++] = f[i];

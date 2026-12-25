@@ -1,0 +1,28 @@
+name = "uniwa-dictado"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+
+# Workers AI gratuito / de respaldo: @cf/openai/whisper-large-v3-turbo
+[ai]
+binding = "AI"
+
+[vars]
+IDIOMA = "es"
+PISTA = "Mensaje de texto en español rioplatense: vos, tenés, querés, dale, che, laburo, colectivo, WhatsApp."
+GROQ_MODELO = "whisper-large-v3"
+OPENAI_MODELO = "gpt-transcribe"
+# Para limitar a 1 telefono o varios sin volver a desplegar, cargar el secreto TELEFONOS_JSON:
+#   npx wrangler secret put TELEFONOS_JSON
+# Secretos opcionales de motores en la nube (se prueban en orden Groq -> OpenAI -> Workers AI):
+#   npx wrangler secret put GROQ_API_KEY
+#   npx wrangler secret put OPENAI_API_KEY
+
+# Ruta en tu dominio de Cloudflare (deploy.sh la crea/actualiza automaticamente):
+# [[routes]]
+# pattern = "dictado.locksuite.download/*"
+# zone_name = "locksuite.download"
+
+# Bucket R2 opcional para servir archivos estaticos en GET /descargar/<archivo>:
+# [[r2_buckets]]
+# binding = "DESCARGAS"
+# bucket_name = "uniwa-descargas"

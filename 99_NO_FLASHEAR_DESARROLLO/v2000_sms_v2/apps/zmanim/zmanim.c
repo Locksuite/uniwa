@@ -99,7 +99,10 @@ static uint8 zmanim_is_israel(uint8 city_idx, const SmsV2PersistNv *nv) {
     return c->is_israel;
 }
 
-static uint8 zmanim_candles_min(const SmsV2PersistNv *nv) {
+static uint8 zmanim_candles_min(const SmsV2PersistNv *nv, uint8 city_idx) {
+    if (nv->zman_candles_idx == 0u) {
+        return (city_idx == 18u) ? 40u : 18u;
+    }
     return kVelasMinutes[(nv->zman_candles_idx < 5u) ? nv->zman_candles_idx : 0u];
 }
 
@@ -136,7 +139,7 @@ static void zmanim_recalc(ZmanimState *st) {
     const SmsV2PersistNv *nv = sms_v2_persist();
     uint8 city = (nv->zman_city_idx < JC_CITY_COUNT) ? nv->zman_city_idx : 0u;
     uint8 il = zmanim_is_israel(city, nv);
-    uint8 velas = zmanim_candles_min(nv);
+    uint8 velas = zmanim_candles_min(nv, city);
 
     zmanim_refresh_clock(st);
     jc_rd_to_greg(st->rd, &st->g);
@@ -153,9 +156,7 @@ static void zmanim_recalc(ZmanimState *st) {
                          (op == JC_OPINION_MGA16) ? "MGA 16.1\xC2\xB0" :
                          (op == JC_OPINION_BAAL_HAT) ? "B. HaTanya" : "GRA";
 
-    int32 alot_sec = (op == JC_OPINION_MGA72) ? st->z.alot_72m :
-                     (op == JC_OPINION_MGA16 || op == JC_OPINION_BAAL_HAT) ? st->z.alot_16_1 :
-                     st->z.alot_16_1;
+    int32 alot_sec = (op == JC_OPINION_MGA72) ? st->z.alot_72m : st->z.alot_16_1;
     zmanim_add_row(st, ZK_ALOT, "Alot HaShajar", (op == JC_OPINION_MGA72) ? "72 min" : "16.1\xC2\xB0",
                    alot_sec, (st->info.flags & JC_FLAG_FAST) && st->h.hd != 9u ? 1u : 0u);
 
@@ -317,7 +318,7 @@ static void zmanim_draw_main(const GUI_LCD_DEV_INFO *dev, const NokiaFontSizes *
     nokia_draw_ascii(dev, 12, 48, 136, 64, dline, f->meta, S30_WHITE_888, ALIGN_LEFT);
     nokia_draw_ascii(dev, 138, 48, 228, 64, city->name, f->meta, S30_ACCENT_888, ALIGN_RIGHT);
 
-    char subline[44];
+    char subline[76];
     if (st->info.holiday_name[0]) {
         if (st->info.parasha_name[0]) {
             sdk_sprintf(subline, "%s \xC2\xB7 %s", st->info.holiday_name, st->info.parasha_name);
@@ -514,7 +515,7 @@ static void zmanim_draw_settings(const GUI_LCD_DEV_INFO *dev, const NokiaFontSiz
     const char *vals[6];
     vals[0] = c->name;
     vals[1] = kOpinionNames[nv->zman_opinion_set & 3u];
-    vals[2] = kVelasVals[v_idx];
+    vals[2] = (v_idx == 0u && city_idx == 18u) ? "Auto (40m)" : kVelasVals[v_idx];
     vals[3] = dst_str;
     vals[4] = il_str;
     vals[5] = (nv->zman_flags & 1u) ? "S\xC3\xAD" : "No";

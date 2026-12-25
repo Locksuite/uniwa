@@ -24,7 +24,9 @@ Escrito el 25/12/2026. Los detalles técnicos están en la sección 26 del Archi
 
 | Archivo | Tamaño | SHA-256 |
 |---|---|---|
-| `V2000_ROM_V3.pac` | 45.831.314 B | `300211b3ccfe5ecfa202794239202d442ce23b3949e6c9bed08d53a9ab577a1f` |
+| `V2000_ROM_V3.pac` | 45.835.986 B | `c9e823cdb2f1a6b52f19d772dce58f555c24b94eaf3872e1aff96db77fc1fcbe` |
+
+(`wCRC1 = 0x6c60`, `wCRC2 = 0x4f21`. Para el dictado, además del VPS Python por TCP `7411`, ahora soporta **Cloudflare Worker** sin VPS en `dictado.locksuite.download:8080` por WebSocket sobre HTTP con el mismo cifrado ChaCha20-Poly1305: ver `99_NO_FLASHEAR_DESARROLLO/dictado/cloudflare_worker/README.md`.)
 
 Las ROM viejas `CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac` y `..._SMS_V2.pac` **no** son esta: se reiniciaban.
 

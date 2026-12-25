@@ -1094,3 +1094,53 @@ El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor pr
 El `.pac` no está en el repositorio porque `.gitignore` excluye las ROM. Siguiendo `PROMPT_PARA_CONTINUAR_V2000.md` desde una copia limpia, con clang y lld 18.1.3, sale idéntico (mismo SHA-256). Con GCC u otra versión de clang el hash cambia: repetir las pruebas.
 
 **Próximos pasos:** 1) la etapa 1 del plan, en un V2000 que haya venido con V05; 2) el servidor de dictado y la medición de precisión; 3) mezclar el PR si la prueba sale bien.
+
+---
+
+## 27. Auditoría Integral ROM V3, Correcciones, Transporte WebSocket y Cloudflare Worker (`rom-mejorada-v3`, 2026-12-25)
+
+> Estado: `.pac` recompilado y verificado al 100% por software. **NO probado en ningún teléfono.** El plan de prueba en hardware sigue en `PLAN_ROM_V3.md`.
+
+### 27.1 Auditoría Binaria de Stock V05 (`[VERIFICADO EN BINARIO]`)
+- **Integridad del `.pac`**: solo difieren `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; las otras `25` particiones (`BOOT0/1`, `FDL/FDL2`, `Kernel`, `NV`, DSPs) son idénticas por SHA-256 a Stock V05. `mmi_res_240X320.bin == 11,598,348 B`, `26` APNs `MCC 722` presentes, **sin** firewall PDP `V5/V6` en `0x88B093FE` (`feb504004ff00005`).
+- **Hooks y APIs verificados**: `AlertRead` (`0x885C88E2`), `EnterMainPre` (`0x8836F6D2`), `OrderList` (`0x88B3C56C -> 0x44444444`), `Delete NV17` (`0x880B61E0`), `Signal Switch` (`0x885E8094..C0`), `MainMenu wrapper` (`0x88BC90A6`), `BootRead1/2` (`0x88B5B93E`, `0x88B5BD32`) y `26` VAs de `dictado_4g`/SMS verificadas en desensamblado real. Catálogo consistente: `177` verificadas, `16` prohibidas, `0` solapamientos.
+- **NV y `WIN_ID`**: sin colisiones reales en `NV17` (`0x81AD05A0..0x81AD08C0`), `0xC9D0`, `0xC9E4..0xC9F5`, ni en `WIN_SMSV2_*` / `0x003E0100..0x003E0120`.
+- **`sales.c`** (`0x88563a70 -> 0x88aa9b28 -> 0x88aa9ad6`): confirmado presente y registrado (lee NV `0x2a0000`). **No modificado** (documentado en `PLAN_ROM_V3.md`).
+
+### 27.2 Errores Encontrados y Corregidos (con pruebas de regresión)
+1. **2 desbordamientos de pila en Israel 22 Tishrei**:
+   - `apps/hebrew_cal/hebrew_cal.c` (`hc_draw_detail`): `char ev[42]` -> `ev[52]` (`"Evento: Sheminí Atzéret / Simját Torá"` = `44 B`).
+   - `apps/zmanim/zmanim.c` (`zmanim_draw_main`): `char subline[44]` -> `subline[76]` (`"Sheminí Atzéret / Simját Torá · Vezot Haberajá"` = `55 B`).
+   - Regresión en `verify_emulation_v2.py` (TEST 9: `2026-10-03`, `heb_israel_mode=1`, `zman_city_idx=18`).
+2. **Aceleración 5× de Calendario Hebreo**: `jc_get_day_info_ex(rd, is_israel, out, with_parasha)` en `jewish_core.{h,c}`; el bucle de grilla mensual (`hc_sync_day`) usa `with_parasha=0u`, evitando `30` cálculos redundantes de parashá de 52 semanas por mes.
+3. **Velas Auto en Jerusalén (40 min) y ajustes menores UI**: `hc_candles_min` y `zmanim_candles_min` devuelven `40u` cuando `zman_candles_idx == 0u` y `city_idx == 18u` (ajustes muestran `"Auto (40m)"`); corregido solapamiento horizontal de `6 px` en `hc_draw_grid` (`l_greg x1: 146 -> 138`); simplificado ternario redundante en `alot_sec`.
+4. **Diálogo de confirmación con 2 servidores** (`sms_v2_voice_red.c` + `sms_v2_ui_compose.c`): `sms_v2_voice_cfg_apply` ahora muestra ambos servidores (`"host0 y host1"`, `cap=110u`) en vez de ocultar el segundo. Regresión `dos_servidores` en `host_sim/sim_dictado.c` y `dictado/pruebas/prueba_rom.py`.
+5. **Seguridad ISR y DNS en `sms_v2_voice_red.c`**: `o_mic_stop` ahora limpia `r->mic_on = 0u` con barrera de memoria **antes** de `AUDIO_Stop`/`UnregCallback`/`AUDIO_Close`; guarda `if (!sa[1])` en `o_net_state`.
+6. **Bordes menores y compilación limpia**: deduplicación sin sobrescritura de `keep_rec[15]` cuando `keep_n >= 16u` en `sms_v2_rtc_draft.c`; `-Wsign-compare` eliminado en `host_sim/sim_dictado.c`.
+7. **Servidor Python (`dictado/servidor/vd_servidor/`)**:
+   - `servidor.py`: escrituras serializadas con `asyncio.Lock` y helper `_enviar()` con `esc.is_closing()` y `await asyncio.wait_for(esc.drain(), 20)` (regresión `test_acompanar_conexion_cerrada_sin_error`).
+   - `motores.py`: `io.BytesIO(a.wav())` para evitar bloqueo del loop y `ResourceWarning`.
+   - `evaluar.py`: quitado `cadena.gasto.sumar(m, a)` para coincidir con `LEEME.md` (regresión en `prueba_red.py`).
+8. **Gates más estrictos (`payload_gates.py`)**: raíces ampliadas (`v2000_hook_mainmenu_get_item`, `pdp_aviso`, `mic_isr`, `sms_v2_pb_callback`, `sms_v2_cold_boot_init`, `*_entry`, `v2000_hook_*`) y seguimiento de *tail-calls* `b.w` entre funciones definidas.
+
+### 27.3 Transporte WebSocket RFC 6455 y Cloudflare Worker (`dictado.locksuite.download:8080`)
+- **Firmware (`src/sms_v2_voice_red.c`, sin tocar `src/voz/vd_client.{h,c}`)**: encapsulado RFC 6455 transparente cuando el puerto pertenece a los 7 puertos HTTP planos proxied de Cloudflare (`80, 8080, 8880, 2052, 2082, 2086, 2095`). En TCP `7411` u otros puertos no reserva heap extra; en puertos WS reserva `3,584 B` (`WS_TX_CAP + WS_RX_CAP`) en `b_start()` y los libera en `soltar()`. Handshake no bloqueante (`CON_WS_TX -> CON_WS_RX`), preservación de bytes tras `\r\n\r\n`, marcos binarios enmascarados, manejo de Ping/Pong/Close y `0` accesos desalineados.
+- **Servidor Python (`vd_servidor/servidor.py`)**: autodetección de `GET ` Upgrade WebSocket junto con TCP crudo `VD1` en el mismo puerto (prueba `test_websocket_auto_detect`).
+- **Cloudflare Worker (`99_NO_FLASHEAR_DESARROLLO/dictado/cloudflare_worker/`)**: implementación sin dependencias externas con `wrangler.toml`, `src/chacha20poly1305.js` (RFC 8439 + HChaCha20 + Poly1305 con padding de 16 B verificado con vector exacto), `src/adpcm.js`, `src/texto.js`, `src/engines.js` (**Groq → OpenAI → Workers AI `@cf/openai/whisper-large-v3-turbo`**), `src/index.js` (`/salud`, `/vd1`, `/descargar/<archivo>` R2 opcional), `scripts/generar_sms.mjs`, `deploy.sh` (mueve *Always Use HTTPS* a Redirect Rule excluyendo solo `dictado.locksuite.download` para no perder HTTPS en el resto del dominio) y `tests/test_worker.mjs`.
+
+### 27.4 Verificación Completa y Artefacto Final (`[PROBADO EN EMULACIÓN]`)
+| Verificación | Resultado |
+|---|---|
+| `build_v2000_sms_v2.py` | **PASS** — `V2000_ROM_V3.pac`: **`45,835,986 B`**, SHA-256 `c9e823cdb2f1a6b52f19d772dce58f555c24b94eaf3872e1aff96db77fc1fcbe`, `wCRC1=0x6c60`, `wCRC2=0x4f21`; `EXEC_USER_IMAGE.bin`: `13,925,680 B` (SHA-256 `7c0d63cd8b70ac4b31a9690d78ad906574ccc35ebe257a509dd9c2e6dd7487b0`); `mmi_res_240X320.bin`: `11,598,348 B` (SHA-256 `e58941c155861d1cd6356c094fc6cd06beefe38e2009c56dde2622c7c611ce4f`); `.text=143,680 B (0x23c18)`, `.data=0`, `.bss=0`, `0` desalineados, peor frame `hebrew_cal_draw=472 B`, cadena más profunda `1,064 B` |
+| `verify_emulation_v2.py` | **PASS** — `TEST 0..9` + regresión Israel 22 Tishrei / Jerusalem 40m (`max_err=2s`, `lcd_flushes=5051`, `13/13` nativas, `peak_stack=1064 B`) |
+| `validate_theme.py` | **PASS** — `67/67` pares WCAG/RGB565 |
+| `sim_run.py --scenario all --verify-detectors` | **PASS** — `6/6` detectores, `5/5` escenarios |
+| `check_v2000.py` | **PASS** — invariantes OK, payload `146,728 B <= 262,144 B`, NO firewall PDP `V5/V6` |
+| `host_sim/run_sim.sh` + `comprobar_arm.sh` | **PASS** — `14,768` + `14,240` comprobaciones, fuzz `24×5,000`, `0` fallas, `.data=0`, `.bss=0`, `0` desalineados |
+| `dictado/pruebas/correr.py` | **PASS** — `106` pruebas en `39 s` (incluye `dos_servidores`, `test_websocket_auto_detect`, `test_acompanar_conexion_cerrada_sin_error`, `evaluar`) |
+| `dictado/cloudflare_worker/tests/test_worker.mjs` | **PASS** — vector `PROTOCOLO.md`, ADPCM idéntico a Python, `generar_sms.mjs` idéntico a Python (`73` chars), `texto.js`, E2E WS (`/salud`, clave mala, CRC, silencio, fallback Workers AI, multi-parte), benchmark `182.2 ms` (60 s ADPCM + 960 KB AEAD) |
+| `dictado/verificacion/lista_real.py` | **PASS** — `604` SMS en lista real Stock, cola máx. `40` |
+| `dictado/verificacion/firmware_e2e.py` | **PASS** — `[TCP]` `2,165,108` accesos alineados + `[WS:8080]` `1,027,413` accesos alineados (`SCTLR.A = 1`), audio y texto UTF-16LE exactos |
+
+**Pendiente `[NO VERIFICADO EN HARDWARE]`**: probar `V2000_ROM_V3.pac` en un UNIWA V2000 real (V05) siguiendo `PLAN_ROM_V3.md`, y desplegar el Worker en Cloudflare corriendo `deploy.sh` con `CLOUDFLARE_API_TOKEN`.
+

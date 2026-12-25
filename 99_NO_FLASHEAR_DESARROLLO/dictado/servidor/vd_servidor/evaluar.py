@@ -84,7 +84,6 @@ async def evaluar(ruta_cfg: Path, carpeta: Path) -> int:
             await m.iniciar()
             for a, dicho in casos:
                 crudo, t = await _pedir(m, a, cfg)
-                cadena.gasto.sumar(m, a)
                 seg.append(t)
                 ref = palabras(dicho)
                 mal += errores(ref, palabras(limpiar(crudo))); total += len(ref)

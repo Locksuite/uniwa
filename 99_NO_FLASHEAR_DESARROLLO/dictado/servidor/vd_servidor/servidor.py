@@ -1,10 +1,12 @@
 """Servidor TCP: conexiones, limites contra abuso, transcripciones que sobreviven a los cortes y /salud."""
 import asyncio
+import base64
 import hashlib
 import json
 import logging
 import os
 import socket
+import struct
 import sys
 import threading
 import time
@@ -18,6 +20,36 @@ from .motores import Cadena, SinMotores, SinVoz
 from .sesion import COMPLETO, HECHO, SIN_VOZ, Almacen, Corte, Dictado, Sesion
 
 log = logging.getLogger("vd.servidor")
+
+_WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+def _ws_frame(payload: bytes, opcode: int = 2) -> bytes:
+    """Codifica un marco RFC 6455 del servidor hacia el cliente (sin mascara)."""
+    n = len(payload)
+    hdr = bytes([0x80 | (opcode & 0x0F)])
+    if n < 126:
+        hdr += bytes([n])
+    elif n < 65536:
+        hdr += struct.pack("!BH", 126, n)
+    else:
+        hdr += struct.pack("!BQ", 127, n)
+    return hdr + payload
+
+
+def _ws_accept(cabecera: bytes) -> bytes | None:
+    """Calcula Sec-WebSocket-Accept a partir del pedido HTTP GET Upgrade."""
+    key = None
+    for linea in cabecera.split(b"\r\n")[1:]:
+        if b":" not in linea:
+            continue
+        k, v = linea.split(b":", 1)
+        if k.strip().lower() == b"sec-websocket-key":
+            key = v.strip()
+            break
+    if not key:
+        return None
+    return base64.b64encode(hashlib.sha1(key + _WS_GUID).digest())
 
 
 class LimiteIP:
@@ -215,25 +247,126 @@ class Servidor:
         ses = Sesion(self.cfg.claves, self.almacen)
         avisos: set[asyncio.Task] = set()
         limite_saludo = time.monotonic() + 10
+        tx_lock = asyncio.Lock()
+        ws_modo = False
+        ws_buf = bytearray()
+
+        async def _enviar_crudo(raw: bytes) -> bool:
+            if not raw:
+                return True
+            async with tx_lock:
+                if esc.is_closing():
+                    return False
+                try:
+                    esc.write(raw)
+                    await asyncio.wait_for(esc.drain(), 20)
+                except (asyncio.TimeoutError, OSError, ConnectionError):
+                    return False
+            return True
+
+        async def _enviar(data: bytes) -> bool:
+            if not data:
+                return True
+            return await _enviar_crudo(_ws_frame(data, 2) if ws_modo else data)
+
         try:
-            while True:
+            primero = True
+            ws_fin = False
+            while not ws_fin:
                 plazo = self.cfg.inactividad_s if ses.autenticada else limite_saludo - time.monotonic()
                 b = await asyncio.wait_for(lee.read(8192), max(plazo, 0.01))
                 if not b:
                     if ses.device is not None and not ses.autenticada:
                         raise Corte("colgo sin probar la clave")
                     break
-                out = ses.recibir(b)
-                if ses.autenticada:
-                    self.sin_clave.pop(esc, None)
-                if out:
-                    esc.write(out)
-                    await asyncio.wait_for(esc.drain(), 20)
-                if ses.pedido is not None:
-                    d, ses.pedido = ses.pedido, None
-                    t = asyncio.create_task(self._acompanar(ses, d, esc))
-                    avisos.add(t)
-                    t.add_done_callback(avisos.discard)
+                if primero:
+                    ws_buf += b
+                    if len(ws_buf) < 4 and b"GET ".startswith(ws_buf):
+                        continue
+                    primero = False
+                    if ws_buf.startswith(b"GET "):
+                        while b"\r\n\r\n" not in ws_buf:
+                            if len(ws_buf) > 4096:
+                                raise Corte("cabecera HTTP demasiado larga")
+                            plazo = limite_saludo - time.monotonic()
+                            mas = await asyncio.wait_for(lee.read(4096), max(plazo, 0.01))
+                            if not mas:
+                                raise Corte("saludo HTTP incompleto")
+                            ws_buf += mas
+                        sep = ws_buf.index(b"\r\n\r\n")
+                        cab = bytes(ws_buf[:sep])
+                        del ws_buf[:sep + 4]
+                        acc = _ws_accept(cab)
+                        if not acc:
+                            raise Corte("falta Sec-WebSocket-Key")
+                        resp = (
+                            b"HTTP/1.1 101 Switching Protocols\r\n"
+                            b"Upgrade: websocket\r\n"
+                            b"Connection: Upgrade\r\n"
+                            b"Sec-WebSocket-Accept: " + acc + b"\r\n\r\n"
+                        )
+                        if not await _enviar_crudo(resp):
+                            break
+                        ws_modo = True
+                    else:
+                        b = bytes(ws_buf)
+                        ws_buf.clear()
+                elif ws_modo:
+                    ws_buf += b
+
+                trozos: list[bytes] = []
+                if ws_modo:
+                    while len(ws_buf) >= 2:
+                        op = ws_buf[0] & 0x0F
+                        enm = bool(ws_buf[1] & 0x80)
+                        l7 = ws_buf[1] & 0x7F
+                        pos = 2
+                        if l7 == 126:
+                            if len(ws_buf) < 4:
+                                break
+                            plen = struct.unpack_from("!H", ws_buf, 2)[0]
+                            pos = 4
+                        elif l7 == 127:
+                            if len(ws_buf) < 10:
+                                break
+                            plen = struct.unpack_from("!Q", ws_buf, 2)[0]
+                            pos = 10
+                        else:
+                            plen = l7
+                        if plen > 65536:
+                            raise Corte("marco WS demasiado grande")
+                        hdr = pos + (4 if enm else 0)
+                        if len(ws_buf) < hdr + plen:
+                            break
+                        mask = bytes(ws_buf[pos:pos + 4]) if enm else b""
+                        raw = bytes(ws_buf[hdr:hdr + plen])
+                        del ws_buf[:hdr + plen]
+                        if enm:
+                            raw = bytes(x ^ mask[i & 3] for i, x in enumerate(raw))
+                        if op in (0, 1, 2):
+                            if raw:
+                                trozos.append(raw)
+                        elif op == 9:
+                            await _enviar_crudo(_ws_frame(raw[:125], 0x0A))
+                        elif op == 8:
+                            ws_fin = True
+                            break
+                        # opcode 0x0A (Pong) u otros: ignorar
+                else:
+                    trozos.append(b)
+
+                for t_in in trozos:
+                    out = ses.recibir(t_in)
+                    if ses.autenticada:
+                        self.sin_clave.pop(esc, None)
+                    if out and not await _enviar(out):
+                        ws_fin = True
+                        break
+                    if ses.pedido is not None:
+                        d, ses.pedido = ses.pedido, None
+                        t = asyncio.create_task(self._acompanar(ses, d, _enviar))
+                        avisos.add(t)
+                        t.add_done_callback(avisos.discard)
         except Corte as e:
             if e.culpa and esc not in self.echadas:
                 self.limite.mala(ip)
@@ -251,22 +384,23 @@ class Servidor:
             self.limite.sale(ip)
             esc.close()
 
-    async def _acompanar(self, ses: Sesion, d: Dictado, esc: asyncio.StreamWriter) -> None:
+    async def _acompanar(self, ses: Sesion, d: Dictado, enviar) -> None:
         """Mantiene al telefono al tanto y le entrega el resultado. Si la conexion muere, la
         transcripcion sigue y el resultado espera a que el telefono vuelva."""
         if d.estado == COMPLETO:
             if d.tarea is None and not self._permitido(d.device):
                 log.warning("demasiados dictados por minuto de un mismo telefono")
-                esc.write(ses.fallo(d))
+                await enviar(ses.fallo(d))
                 return
             t = self._pedir(d)
             while not (await asyncio.wait({t}, timeout=self.latido_s))[0]:
                 if ses.dic is not d:
                     return
-                esc.write(ses.latido())
+                if not await enviar(ses.latido()):
+                    return
         if ses.dic is not d:                   # cancelado o empezo otro
             return
-        esc.write(ses.resultado(d) if d.estado == HECHO else ses.fallo(d))
+        await enviar(ses.resultado(d) if d.estado == HECHO else ses.fallo(d))
 
     # ------------------------------------------------------------ salud
     async def _salud(self, _req) -> web.Response:

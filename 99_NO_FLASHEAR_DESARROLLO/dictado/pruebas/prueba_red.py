@@ -426,6 +426,91 @@ class MotoresPorRed(unittest.IsolatedAsyncioTestCase):
             self.assertRegex(sal.getvalue(), r"2 audios[\s\S]*nube +error +0\.0 %")
             self.assertIn("1.wav: lo salteo", err.getvalue())
             self.assertEqual(len(pcm_de(f.pedidos[0]["wav"])), 9600, "llego a 16 kHz")
+            self.assertFalse((d / "gasto.json").exists(), "evaluar no debe descontar del presupuesto mensual")
+
+    async def test_websocket_auto_detect(self):
+        """El servidor detecta GET Upgrade WebSocket y habla VD1 dentro de marcos binarios (incluido Ping/Pong)."""
+        import base64, hashlib, os, struct
+        from vd_servidor.cripto import MAGIA, Canal, claves_sesion
+        from vd_servidor.sesion import M_AUDIO, M_FIN, M_READY, M_RESULT, M_START, M_START_OK
+        import zlib
+        def ws_send(payload: bytes, op: int = 2) -> bytes:
+            mask = os.urandom(4)
+            n = len(payload)
+            hdr = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else struct.pack("!BH", 0xFE, n)) + mask
+            return hdr + bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+        async def ws_recv(reader: asyncio.StreamReader) -> tuple[int, bytes]:
+            h = await asyncio.wait_for(reader.readexactly(2), 5)
+            op = h[0] & 0x0F
+            l7 = h[1] & 0x7F
+            n = struct.unpack("!H", await reader.readexactly(2))[0] if l7 == 126 else (
+                struct.unpack("!Q", await reader.readexactly(8))[0] if l7 == 127 else l7)
+            return op, await asyncio.wait_for(reader.readexactly(n), 5)
+        async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f)) as s:
+            r, w = await asyncio.open_connection("127.0.0.1", s.puerto)
+            try:
+                key = base64.b64encode(os.urandom(16))
+                req = (b"GET /vd1 HTTP/1.1\r\nHost: dictado.locksuite.download:8080\r\n"
+                       b"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
+                       b"\r\nSec-WebSocket-Version: 13\r\n\r\n")
+                w.write(req)
+                await w.drain()
+                hdr = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 5)
+                self.assertIn(b"101 Switching Protocols", hdr)
+                exp_acc = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+                self.assertIn(exp_acc, hdr)
+                # Ping -> Pong
+                w.write(ws_send(b"hi", op=9))
+                await w.drain()
+                op, pl = await ws_recv(r)
+                self.assertEqual((op, pl), (0x0A, b"hi"))
+                # Full VD1 handshake + audio + FIN over WS
+                nc = os.urandom(16)
+                w.write(ws_send(MAGIA + ID + nc))
+                await w.drain()
+                op, b = await ws_recv(r)
+                self.assertEqual((op, b[:4]), (2, MAGIA))
+                ns = b[4:20]
+                kc, ks = claves_sesion(PSK, ID, nc, ns)
+                tx, rx = Canal(kc), Canal(ks)
+                ln = struct.unpack_from("<H", b, 20)[0]
+                ready = rx.descifrar(b[20:22], b[22:22 + ln])
+                self.assertEqual(ready[0], M_READY)
+                pcm = voz_falsa(0.5).tobytes()
+                w.write(ws_send(tx.cifrar(bytes([M_START]) + os.urandom(16) + bytes([2, 0]) + b"es")))
+                await w.drain()
+                op, b = await ws_recv(r)
+                ln = struct.unpack_from("<H", b, 0)[0]
+                self.assertEqual(rx.descifrar(b[:2], b[2:2 + ln])[0], M_START_OK)
+                for off in range(0, len(pcm), 1024):
+                    w.write(ws_send(tx.cifrar(struct.pack("<BI", M_AUDIO, off) + pcm[off:off + 1024])))
+                w.write(ws_send(tx.cifrar(struct.pack("<BIII", M_FIN, len(pcm), zlib.crc32(pcm), len(pcm) // 2))))
+                await w.drain()
+                texto = ""
+                for _ in range(20):
+                    op, b = await ws_recv(r)
+                    self.assertEqual(op, 2)
+                    buf = bytearray(b)
+                    while buf:
+                        ln = struct.unpack_from("<H", buf, 0)[0]
+                        msg = rx.descifrar(bytes(buf[:2]), bytes(buf[2:2 + ln]))
+                        del buf[:2 + ln]
+                        if msg[0] == M_RESULT:
+                            n_ch = struct.unpack_from("<H", msg, 3)[0]
+                            texto += msg[5:5 + n_ch * 2].decode("utf-16-le")
+                    if texto:
+                        break
+                self.assertEqual(texto, BIEN)
+            finally:
+                w.close()
+                await w.wait_closed()
+
+    async def test_acompanar_conexion_cerrada_sin_error(self):
+        """Si la conexion se cierra mientras el motor tarda, _acompanar termina limpio sin excepciones."""
+        async with MotorFalso(("tarda", 0.3, BIEN)) as f, Arnes(http(f)) as s:
+            async with Proxy(s.puerto, {"cortar_baja": 100}, {}) as p:
+                r = await dictar(voz_falsa(0.5), p.mio, factor=40, plazo_ms=1500)
+                self.assertIn(r["estado"], (LISTO, ERROR))
 
     async def test_no_se_registra_ni_texto_ni_audio(self):
         with self.assertLogs("vd", "INFO") as c:

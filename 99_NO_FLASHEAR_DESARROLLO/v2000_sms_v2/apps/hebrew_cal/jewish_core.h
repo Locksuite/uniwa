@@ -174,6 +174,7 @@ void jc_format_countdown(int32 delta_sec, char *out, uint16 cap);
 
 /* Parasha, holidays, Omer, Rosh Chodesh */
 void jc_get_day_info(int32 rd, uint8 is_israel, JcDayInfo *out);
+void jc_get_day_info_ex(int32 rd, uint8 is_israel, JcDayInfo *out, uint8 with_parasha);
 void jc_get_shabbat_parasha(int32 rd, uint8 is_israel, uint8 *p1, uint8 *p2, char *out, uint16 cap);
 uint16 jc_list_year_holidays(int32 hy, uint8 is_israel, JcHolidayItem *items, uint16 max_items);
 

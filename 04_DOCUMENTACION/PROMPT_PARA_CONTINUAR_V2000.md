@@ -6,9 +6,9 @@ Al día el 25/12/2026, rama `rom-mejorada-v3`. La versión anterior de este arch
 
 | Qué | Dónde |
 |---|---|
-| Qué se hizo, por qué y qué falta | `ARCHIVO_MAESTRO_V2000.md`, sección 26 |
+| Qué se hizo, por qué y qué falta | `ARCHIVO_MAESTRO_V2000.md`, secciones 26 y 27 |
 | Cómo grabarla y probarla, por etapas | `PLAN_ROM_V3.md` |
-| Instalar el servidor de dictado | `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md` |
+| Instalar el servidor de dictado (VPS o Cloudflare Worker) | `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md` y `cloudflare_worker/README.md` |
 | Cómo hablan el teléfono y el servidor | `99_NO_FLASHEAR_DESARROLLO/dictado/PROTOCOLO.md` |
 | Código del teléfono | `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/src/` |
 | Direcciones y estructuras verificadas del Stock V05 | `.agents/skills/mocor-v2000/references/mocor_abi_catalog.json` |
@@ -44,10 +44,11 @@ Las pruebas que encuentran más errores necesitan Linux o WSL, con `pip install 
 sh v2000_sms_v2/host_sim/run_sim.sh            # Mensajes con 1.500 SMS, errores conocidos y pasos al azar
 sh v2000_sms_v2/host_sim/comprobar_arm.sh      # el mismo código para el chip: memoria, pila y accesos alineados
 python3 dictado/pruebas/correr.py              # dictado: teléfono, servidor, cortes e instalador
+node dictado/cloudflare_worker/tests/test_worker.mjs # Cloudflare Worker VD1 (vector, ADPCM, E2E WS)
 P=../02_BACKUP_STOCK_V05/CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac
 O=v2000_sms_v2/out
 python3 dictado/verificacion/lista_real.py $P $O/EXEC_USER_IMAGE.bin $O/sms_v2.elf 2 500     # contra la lista de SMS original
-python3 dictado/verificacion/firmware_e2e.py $P $O/EXEC_USER_IMAGE.bin $O/sms_v2.elf         # dictado con el audio original
+python3 dictado/verificacion/firmware_e2e.py $P $O/EXEC_USER_IMAGE.bin $O/sms_v2.elf         # dictado con el audio original (TCP y WS:8080)
 ```
 
 ## 4. Prompt para pegarle a una IA

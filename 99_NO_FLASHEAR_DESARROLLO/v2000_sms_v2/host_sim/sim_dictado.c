@@ -171,7 +171,7 @@ static void p_insistir(void) { /* "No se escucho tu voz" ya no tira el audio */
     static int16 suave[48000]; for (int i = 0; i < 48000; i++) suave[i] = (int16)((i * 7919) % 31 - 15);
     g_hd.pcm = suave; g_hd.pcm_n = 48000; configurar(); abrir(ANA); hablar(2500); KD(WEB);
     CHECK(!esperar(20000) && RT()->voice_err == VOICE_ERR_NO_SPEECH, "no se escucho (%u)", RT()->voice_err); shot("d13_insistir");
-    int b = g_hd.bloques; KD(OK); CHECK(esperar(20000) && g_hd.bloques == b, "Insistir transcribe lo grabado, sin hablar de nuevo"); texto_bien();
+    uint32 b = g_hd.bloques; KD(OK); CHECK(esperar(20000) && g_hd.bloques == b, "Insistir transcribe lo grabado, sin hablar de nuevo"); texto_bien();
 }
 static void p_bloqueante(void) { g_hd.socket_bloqueante = 1; configurar(); abrir(ANA); hablar(2000); KD(WEB); ir(20000); CHECK(!g_hd.conexiones, "nunca llama a connect en un socket bloqueante"); KD(CANCEL); }
 static void p_config_mala(void) {
@@ -208,11 +208,27 @@ static void p_azar(void) { /* teclas y fallas al azar: que no quede nada abierto
     }
 }
 
+static void p_dos_servidores(void) {
+    abrir(ANA); KD(UP); KD(OK);
+    CHECK(RT()->opt_src == OPT_SRC_THREAD_MSG_CFG, "ofrece Activar dictado");
+    KD(WEB);
+    CHECK(RT()->dlg_kind == DLG_CONFIRM_VOICE_CFG, "pide confirmar");
+    char txt[260]; int p = 0;
+    for (int i = 0; i < 255 && RT()->dlg_text[i]; i++) {
+        wchar c = RT()->dlg_text[i];
+        txt[p++] = (c < 128) ? (char)c : '?';
+    }
+    txt[p] = '\0';
+    CHECK(strstr(txt, "uno.ejemplo") && strstr(txt, "dos.ejemplo"), "muestra ambos servidores: '%s'", txt);
+    KD(CANCEL);
+    KD(CANCEL);
+}
+
 static const struct { const char *n; void (*f)(void); } k_p[] = {
     { "normal", p_normal }, { "largo", p_largo }, { "red_lenta", p_red_lenta }, { "en_el_acto", p_en_el_acto }, { "otra_sim", p_otra_sim }, { "sim_con_un_rechazo", p_sim_con_un_rechazo },
     { "corte", p_corte }, { "sin_senal", p_sin_senal }, { "error_y_reintento", p_error_y_reintento }, { "datos_apagados", p_datos_apagados },
     { "pdp_mudo", p_pdp_mudo }, { "cancelar", p_cancelar }, { "llamada", p_llamada }, { "microfono", p_microfono }, { "memoria", p_memoria },
-    { "clave_mala", p_clave_mala }, { "sin_voz", p_sin_voz }, { "bloqueante", p_bloqueante }, { "dns_lento", p_dns_lento }, { "traba", p_traba }, { "lleno", p_lleno }, { "insistir", p_insistir }, { "config_mala", p_config_mala }, { "azar", p_azar },
+    { "clave_mala", p_clave_mala }, { "sin_voz", p_sin_voz }, { "bloqueante", p_bloqueante }, { "dns_lento", p_dns_lento }, { "traba", p_traba }, { "lleno", p_lleno }, { "insistir", p_insistir }, { "config_mala", p_config_mala }, { "dos_servidores", p_dos_servidores }, { "azar", p_azar },
 };
 
 int main(int argc, char **argv) {

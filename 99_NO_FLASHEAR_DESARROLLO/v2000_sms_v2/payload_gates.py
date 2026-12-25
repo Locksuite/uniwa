@@ -66,19 +66,30 @@ def gate_call_chain(disasm: str, frames: dict) -> None:
     """Profundidad de pila acumulada de nuestro codigo (grafo de llamadas BL/BLX directos).
     No incluye la pila del despachador nativo de MMK ni las APIs Stock llamadas por puntero."""
     calls = {}
+    tail_targets = {}
     cur = None
     fn_re = re.compile(r"^[0-9a-f]+ <([^>]+)>:")
     bl_re = re.compile(r"\bblx?(?:\.w)?\s+(?:0x)?[0-9a-f]+ <([^>+]+)>")
+    b_re = re.compile(r"\bb(?:\.w)?\s+(?:0x)?[0-9a-f]+ <([^>+]+)>")
     for ln in disasm.splitlines():
         m = fn_re.match(ln)
         if m:
             cur = m.group(1)
             calls.setdefault(cur, set())
+            tail_targets.setdefault(cur, set())
             continue
         if cur:
             b = bl_re.search(ln)
             if b and b.group(1) != cur:
                 calls[cur].add(b.group(1))
+            else:
+                bt = b_re.search(ln)
+                if bt and bt.group(1) != cur:
+                    tail_targets[cur].add(bt.group(1))
+    for fn, ts in tail_targets.items():
+        for t in ts:
+            if t in calls:
+                calls[fn].add(t)
 
     memo = {}
 
@@ -96,7 +107,8 @@ def gate_call_chain(disasm: str, frames: dict) -> None:
         memo[fn] = res
         return res
 
-    roots = [f for f in calls if f.endswith("win_proc") or f.startswith("sms_v2_hook_") or f.endswith("_menu_entry")]
+    extra_roots = {"v2000_hook_mainmenu_get_item", "pdp_aviso", "mic_isr", "sms_v2_pb_callback", "sms_v2_cold_boot_init"}
+    roots = [f for f in calls if f.endswith("win_proc") or f.startswith("sms_v2_hook_") or f.startswith("v2000_hook_") or f.endswith("_menu_entry") or f.endswith("_entry") or f in extra_roots]
     worst = (0, [])
     for r in roots:
         d = depth(r)

@@ -110,8 +110,11 @@ void sms_v2_on_incoming_sms_order(MMISMS_STATE_T *st) {
     if (rt && STATE_STORAGE(st->flag) == MN_SMS_STORAGE_ME &&
         (rt->job_kind != JOB_NONE || (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG) &&
          (rt->dlg_kind == DLG_CONFIRM_DEL_THREAD || rt->dlg_kind == DLG_CONFIRM_DEL_MULTI)))) {
-        if (rt->keep_n >= 16u) rt->keep_n = 15u;
-        rt->keep_rec[rt->keep_n++] = st->record_id;
+        uint8 ya = 0u;
+        for (uint8 i = 0u; i < rt->keep_n; i++) {
+            if (rt->keep_rec[i] == st->record_id) { ya = 1u; break; }
+        }
+        if (!ya && rt->keep_n < 16u) rt->keep_rec[rt->keep_n++] = st->record_id;
     }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST) || msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
         MmiWinId win = msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD) ? WIN_ID_SMSV2_THREAD : WIN_ID_SMSV2_LIST;

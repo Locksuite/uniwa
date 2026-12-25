@@ -78,10 +78,11 @@ def ram_inicial(kernel: bytes) -> bytes:
 
 
 class Telefono:
-    def __init__(self, kernel, user, sim, ram, alinear=True):
+    def __init__(self, kernel, user, sim, ram, alinear=True, port_map=None):
         e = self.e = Emu(kernel, user, ram)
         self.ms, self.nv, self.luz, self.mal = 5000, {}, [], []
         self.sim = sim
+        self.port_map = port_map or {}
         install(e)
         for a, n in ((0x40000000, 0x4000000), (0x20000000, 0x1000000), (0x50000000, 0x1000000)):
             e.uc.mem_map(a, n)
@@ -202,7 +203,9 @@ class Telefono:
         if not x[2] or fam != 2 or e.r(2) != 16: self.mal.append("connect() mal armado")
         if not x[3]:
             x[3] = True; x[1] = 36
-            r = x[0].connect_ex((socket.inet_ntoa(ip), int.from_bytes(pto, "big")))
+            p_num = int.from_bytes(pto, "big")
+            p_dst = self.port_map.get(p_num, p_num)
+            r = x[0].connect_ex((socket.inet_ntoa(ip), p_dst))
             return e.ret(-1 if r in (errno.EINPROGRESS, 0) else -1)
         if not select.select([], [x[0]], [], 0)[1]:
             return e.ret(-1)
@@ -318,7 +321,33 @@ def verificar(kernel, user, elf):
         assert not t.so and t.luz[-1] == 1 and e.u32(0x81707A18 + 0x6C) == 0, "cancelar deja algo abierto"
         print("  cancelar en el medio: no queda nada abierto")
         assert not t.mal, t.mal[:5]
-        print(f"  {t.accesos} accesos a memoria de nuestro codigo, todos alineados")
+        print(f"  [TCP] {t.accesos} accesos a memoria de nuestro codigo, todos alineados")
+
+        # --- WebSocket sobre puerto 8080 (Cloudflare HTTP proxy) con el codigo ARM real y SCTLR.A=1
+        tw = Telefono(kernel, user, sim, ram, port_map={8080: dat["puerto"]}); ew = tw.e
+        sms_ws = sms_configuracion("dictado.prueba:8080", SECRETO).encode("utf-16-le")
+        aw, hostw = ew.alloc(len(sms_ws) + 2), ew.alloc(128)
+        ew.uc.mem_write(aw, sms_ws)
+        assert tw.llamar(sim["sms_v2_voice_cfg_apply"] | 1, aw, len(sms_ws) // 2, hostw, 60, 1) == 1
+        assert tw.llamar(tw.fun(2)) == 1, "WS: no empezo a grabar"
+        k = 0
+        while k < len(voz):
+            k = tw.cien_ms(voz, k)
+        assert tw.llamar(tw.fun(6)) == 1, "WS: no termino bien la grabacion"
+        donde, n = ew.alloc(8), ew.alloc(8)
+        r = 0
+        for _ in range(600):
+            tw.cien_ms()
+            r = tw.llamar(tw.fun(7), donde, n)
+            if r: break
+        assert r == 1, f"WS: no llego el texto: {r}, error {tw.llamar(tw.fun(9))}, avance {tw.llamar(tw.fun(8))}"
+        largo = struct.unpack("<H", ew.rd(n, 2))[0]
+        texto_ws = ew.rd(ew.u32(donde), 2 * largo).decode("utf-16-le")
+        tw.llamar(tw.fun(11))
+        assert texto_ws == TEXTO, texto_ws
+        assert not tw.so and tw.luz[-2:] == [0, 1], "WS: quedo algo abierto"
+        assert not tw.mal, tw.mal[:5]
+        print(f"  [WS:8080] {tw.accesos} accesos a memoria de nuestro codigo, todos alineados, texto: {texto_ws}")
     finally:
         fin.set(); h.join(10)
 
@@ -327,4 +356,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     verificar(del_pac(Path(sys.argv[1]), "EXEC_KERNEL_IMAGE.bin"), Path(sys.argv[2]).read_bytes(), Path(sys.argv[3]).read_bytes())
-    print("OK: dictado de punta a punta con el codigo real del telefono")
+    print("OK: dictado de punta a punta (TCP y WebSocket 8080) con el codigo real del telefono")

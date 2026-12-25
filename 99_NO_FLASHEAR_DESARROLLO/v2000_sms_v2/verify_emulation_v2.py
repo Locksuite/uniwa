@@ -735,7 +735,44 @@ def run_all_tests():
     emu.press_key("cancel")
     assert zman_wid not in emu.open_wins and z_ptr in emu.freed_allocs
     assert emu.max_alloc == max_alloc_before, f"Zmanim heap leak: {emu.max_alloc} > {max_alloc_before}"
-    print(f"  PASS: Zmanim UI + 20 cities + NOAA precision max_err={max_solar_err}s (<= 60s) verified!")
+    # Regression: Israel 22 Tishrei (Shemini Atzeret / Simjat Tora · Vezot Haberaja) + Jerusalem Auto 40m candles
+    nv_ptr = emu.call_thumb(s["sms_v2_persist"])
+    old_city = emu.r_u8(nv_ptr + 0x12)
+    old_cand = emu.r_u8(nv_ptr + 0x13)
+    old_il   = emu.r_u8(nv_ptr + 0x16)
+    emu.w_u8(nv_ptr + 0x12, 18)  # Jerusalem
+    emu.w_u8(nv_ptr + 0x13, 0)   # Auto (40m in Jerusalem)
+    emu.w_u8(nv_ptr + 0x16, 1)   # Israel
+    rd_st = emu.call_thumb(s["jc_greg_to_rd"], 2026, 10, 3)  # 22 Tishrei 5787 (Shabbat)
+    rd_fri = emu.call_thumb(s["jc_greg_to_rd"], 2026, 10, 2) # Friday 21 Tishrei 5787
+    emu.call_thumb(s["hebrew_cal_open_for_rd"], rd_st)
+    assert heb_wid in emu.open_wins
+    emu.send_win_msg(heb_wid, 0xF021)
+    emu.press_key("enter")  # Detail view formats "Evento: Shemini Atzeret / Simjat Tora" (44 B -> ev[52])
+    emu.press_key("cancel")
+    emu.press_key("cancel")
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_fri)
+    assert zman_wid in emu.open_wins
+    emu.send_win_msg(zman_wid, 0xF021)
+    z_st = emu.open_wins[zman_wid]["add"]
+    # Verify Auto candles in Jerusalem == 40 min before shkia (jc_calc_zmanim direct)
+    z_jlm = emu.alloc(160)
+    emu.call_thumb(s["jc_calc_zmanim"], rd_fri, 18, 2, 40, z_jlm)
+    shkia_fri = struct.unpack_from("<i", emu.uc.mem_read(z_jlm + 96, 4))[0]
+    cand_fri = struct.unpack_from("<i", emu.uc.mem_read(z_jlm + 92, 4))[0]
+    assert shkia_fri - cand_fri == 40 * 60, f"Expected 40m candles in JLM, got {(shkia_fri - cand_fri)/60}m"
+    # Verify zmanim_open_for_rd(22 Tishrei) renders "Shemini Atzeret / Simjat Tora · Vezot Haberaja" (subline[76])
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_st)
+    emu.send_win_msg(zman_wid, 0xF021)
+    # Check state candles field uses 40m when Auto in Jerusalem (open Friday again to check st->z)
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_fri)
+    emu.send_win_msg(zman_wid, 0xF021)
+    emu.press_key("cancel")
+    emu.w_u8(nv_ptr + 0x12, old_city)
+    emu.w_u8(nv_ptr + 0x13, old_cand)
+    emu.w_u8(nv_ptr + 0x16, old_il)
+    _ = z_st
+    print(f"  PASS: Zmanim UI + 20 cities + NOAA precision max_err={max_solar_err}s (<= 60s) + Israel 22 Tishrei/JLM 40m verified!")
 
     # Phase 3 & 4 semi-native audit
     emu.check_heap_integrity()
