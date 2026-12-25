@@ -66,7 +66,11 @@ static void *heap_alloc(uint32 sz) {
     while (*pp) {
         if ((*pp)->size >= sz) {
             HBlk *b = *pp;
-            *pp = b->next;
+            if (b->size > sz + 4096u) { /* partir: un pedido chico no se lleva un bloque enorme */
+                HBlk *q = (HBlk *)((uint8 *)(b + 1) + sz);
+                q->size = b->size - sz - (uint32)sizeof(HBlk); q->magic = 0; q->next = b->next;
+                b->size = sz; *pp = q;
+            } else *pp = b->next;
             b->magic = 0xA110CA7Eu;
             g_st.heap_live += b->size;
             if (g_st.heap_live > g_st.heap_peak) g_st.heap_peak = g_st.heap_live;
@@ -167,8 +171,11 @@ typedef struct {
     uint16 len;
     uint16 rec[8];
     MMISMS_STATE_T *node[8];
+    uint8 en_lista;  /* 0 = fuera de la lista de Stock, 1 = no leidos (o unica), 2 = leidos */
+    uint8 nviva;     /* partes que siguen en la lista (node[0..nviva-1]) */
 } DbMsg;
 static DbMsg g_db[DB_MAX];
+static int g_lista_sucia = 1; /* hay que rearmar las bandejas y los enlaces +0x60 */
 static int g_db_n = 0;
 static int g_rec_owner[MMISMS_MAX_ME_NUM_V2];   /* rec_id -> id de mensaje + 1 */
 static uint8 g_rec_part[MMISMS_MAX_ME_NUM_V2];
@@ -273,7 +280,7 @@ static uint32 node_flag(const DbMsg *m) {
     uint32 f = m->storage;
     f = STATE_SET_MO_MT(f, m->mo_mt);
     if (m->ucs2) f |= 1u << 7;
-    f |= ((uint32)m->sim & 7u) << ((m->storage == MN_SMS_STORAGE_ME) ? 18 : 12);
+    f |= ((uint32)m->sim & 7u) << 12; /* 0x88b5b800: bits 12-14 en telefono y en SIM; 18-20 es la carpeta */
     return f;
 }
 
@@ -313,6 +320,8 @@ static void db_build_nodes(int id) {
         prev = n;
         m->node[p] = n;
     }
+    m->nviva = m->nparts;
+    m->en_lista = (m->mo_mt == MMISMS_MT_HAVE_READ || m->mo_mt == MMISMS_MT_SR_HAVE_READ) ? 2 : 1;
 }
 
 int host_db_add(const HostSmsSpec *s) {
@@ -339,6 +348,7 @@ int host_db_add(const HostSmsSpec *s) {
     g_concat_ref++;
     m->used = 1;
     db_build_nodes(g_db_n);
+    g_lista_sucia = 1;
     return g_db_n++;
 }
 
@@ -351,12 +361,22 @@ int host_db_add_sim(const HostSmsSpec *s, uint16 sim_index) {
     m->nparts = 1;
     m->rec[0] = sim_index;
     db_build_nodes(id);
+    g_lista_sucia = 1;
     m->node[0]->longsms_next = NULL;
     return id;
 }
 
 static void db_delete(DbMsg *m);
-void host_stock_delete(int id) { if (host_db_exists(id)) { db_delete(&g_db[id]); g_del_n--; } }
+void host_stock_delete(int id) { if (host_db_exists(id)) { db_delete(&g_db[id]); g_db[id].en_lista = 0; g_del_n--; } }
+int host_db_in_list(int id) { return g_db[id].en_lista; }
+int host_db_sim(int id) { return g_db[id].sim; }
+int host_db_failed(int id) { return g_db[id].box == 3; }
+const char *host_db_text(int id) {
+    static char u[3100]; int p = 0;
+    for (int i = 0; i < g_db[id].len; i++) { wchar c = g_db[id].body[i]; if (c < 0x80) u[p++] = (char)c; else if (c < 0x800) { u[p++] = (char)(0xC0 | (c >> 6)); u[p++] = (char)(0x80 | (c & 63)); }
+        else { u[p++] = (char)(0xE0 | (c >> 12)); u[p++] = (char)(0x80 | ((c >> 6) & 63)); u[p++] = (char)(0x80 | (c & 63)); } }
+    u[p] = 0; return u;
+}
 int host_db_total(void) { return g_db_n; }
 int host_db_exists(int id) { return id >= 0 && id < g_db_n && g_db[id].used; }
 int host_db_unread(int id) { return g_db[id].mo_mt == MMISMS_MT_NOT_READ; }
@@ -370,33 +390,85 @@ int host_db_count_msgs(void) { int n = 0; for (int i = 0; i < g_db_n; i++) if (g
 static int box_list(uint32 box, int *ids, int cap) {
     int n = 0;
     for (int i = 0; i < g_db_n && n < cap; i++) {
-        if (!g_db[i].used || g_db[i].box != box) continue;
+        if (!g_db[i].en_lista || g_db[i].box != box) continue; /* borrado pero sin sacar de la lista = fantasma, como en Stock */
         ids[n++] = i;
     }
     /* orden por hora (como el MMISMS: mas nuevo primero por defecto) */
     for (int i = 1; i < n; i++) { int v = ids[i], j = i;
-        while (j > 0 && (g_newest_first ? g_db[ids[j-1]].time < g_db[v].time : g_db[ids[j-1]].time > g_db[v].time)) { ids[j] = ids[j-1]; j--; }
+        while (j > 0 && (g_db[ids[j-1]].en_lista != g_db[v].en_lista ? g_db[ids[j-1]].en_lista > g_db[v].en_lista : g_newest_first ? g_db[ids[j-1]].time < g_db[v].time : g_db[ids[j-1]].time > g_db[v].time)) { ids[j] = ids[j-1]; j--; }
         ids[j] = v; }
     return n;
 }
 
 static int g_box_cache[5][DB_MAX];
 static int g_box_n[5];
-static void refresh_boxes(void) { for (uint32 b = 1; b <= 4; b++) g_box_n[b] = box_list(b, g_box_cache[b], DB_MAX); }
+static void refresh_boxes(void) {
+    if (!g_lista_sucia) return;
+    g_lista_sucia = 0;
+    for (uint32 b = 1; b <= 4; b++) {
+        int n = g_box_n[b] = box_list(b, g_box_cache[b], DB_MAX);
+        /* +0x60 enlaza cada sublista (no leidos / leidos); el ultimo de cada una apunta a 0 */
+        for (int i = 0; i < n; i++) {
+            DbMsg *m = &g_db[g_box_cache[b][i]], *q = i + 1 < n ? &g_db[g_box_cache[b][i + 1]] : NULL;
+            m->node[0]->next_ptr = (q && q->en_lista == m->en_lista) ? q->node[0] : NULL;
+        }
+    }
+}
 
 uint32 host_SMS_IsInit(void) { return 1; }
 uint32 host_SMS_IsOrderReady(void) { return 1; }
 uint16 host_GetBoxCount(uint32 box) { if (box < 1 || box > 4) return 0; refresh_boxes(); return (uint16)g_box_n[box]; }
+static uint32 g_box_calls = 0;
+uint32 host_box_calls(void) { return g_box_calls; }
 MMISMS_STATE_T *host_GetOrderByBox(uint32 box, uint16 idx) {
-    if (box < 1 || box > 4 || idx >= g_box_n[box]) return NULL;
-    DbMsg *m = &g_db[g_box_cache[box][idx]];
-    m->node[0]->flag = (m->node[0]->flag & ~(0xFu << 3)) | ((uint32)m->mo_mt << 3);
-    return m->node[0];
+    g_box_calls++;
+    if (box < 1 || box > 4) return NULL;
+    refresh_boxes();
+    if (idx >= g_box_n[box]) return NULL;
+    return g_db[g_box_cache[box][idx]].node[0];
 }
 
 static DbMsg *db_by_node(const MMISMS_STATE_T *st) {
-    for (int i = 0; i < g_db_n; i++) if (g_db[i].used) for (int p = 0; p < g_db[i].nparts; p++) if (g_db[i].node[p] == st) return &g_db[i];
+    for (int i = 0; i < g_db_n; i++) if (g_db[i].en_lista) for (int p = 0; p < g_db[i].nviva; p++) if (g_db[i].node[p] == st) return &g_db[i];
     return NULL;
+}
+
+/* --- Lista de Stock: sacar (0x88b3c388) y cambiar de estado (0x88b3cd92) ---
+ * El original elige la sublista por el estado que dice el nodo: si no coincide con aquella en la
+ * que esta, pisa la cabeza de la otra. Aca se cuenta como falta. */
+static int g_faltas_lista = 0;
+int host_list_faults(void) { return g_faltas_lista; }
+static uint8 sublista_de(uint32 flag) { uint32 e = STATE_MO_MT(flag); return (e == MMISMS_MT_HAVE_READ || e == MMISMS_MT_SR_HAVE_READ) ? 2 : 1; }
+uint32 host_UnlinkOrder(MMISMS_STATE_T *n) {
+    if (!n) return 0;
+    DbMsg *m = db_by_node(n);
+    if (!m) { g_faltas_lista++; return 0; }
+    if (sublista_de(n->flag) != m->en_lista) g_faltas_lista++;
+    int p = 0;
+    while (m->node[p] != n) p++;
+    if (p > 0) m->node[p - 1]->longsms_next = n->longsms_next;
+    for (int q = p; q + 1 < m->nviva; q++) m->node[q] = m->node[q + 1];
+    if (--m->nviva == 0) m->en_lista = 0;
+    memset(n, 0, sizeof(*n));
+    g_lista_sucia = 1;
+    return 1;
+}
+uint32 host_ChangeOrder(MMISMS_STATE_T *n, MMISMS_STATE_T *nuevo) {
+    DbMsg *m = n ? db_by_node(n) : NULL;
+    if (!m || !nuevo) { g_faltas_lista++; return 0; }
+    int p = 0;
+    while (m->node[p] != n) p++;
+    if (p == 0 && sublista_de(n->flag) != m->en_lista) g_faltas_lista++;
+    MMISMS_STATE_T *x = node_alloc(), *sig = n->longsms_next;
+    *x = *nuevo;
+    x->next_ptr = NULL;
+    x->longsms_next = sig;
+    if (p > 0) m->node[p - 1]->longsms_next = x;
+    m->node[p] = x;
+    if (p == 0) m->en_lista = sublista_de(x->flag);
+    memset(n, 0, sizeof(*n));
+    g_lista_sucia = 1;
+    return 1;
 }
 
 uint32 host_GetAddrByOrder(const MMISMS_STATE_T *st, uint32 *sim, char *out, uint32 max) {
@@ -417,12 +489,13 @@ uint8 host_NV_ReadSmsItem(uint16 rec, MMISMS_NV_RECORD_T *out) {
 }
 
 /* Items NV propios (configuracion del dictado) */
-static struct { uint16 id, len; uint8 b[256]; } g_nvx[4];
+#define NVX 32
+static struct { uint16 id, len; uint8 b[1024]; } g_nvx[NVX];
 uint8 host_nv_falla = 0;
 
 uint32 host_EFS_NvRead(uint16 id, uint16 len, void *buf) {
     g_st.efs_reads++;
-    for (int i = 0; i < 4; i++) if (g_nvx[i].id == id && id && g_nvx[i].len == len) { memcpy(buf, g_nvx[i].b, len); return 0; }
+    for (int i = 0; i < NVX; i++) if (g_nvx[i].id == id && id && g_nvx[i].len == len) { memcpy(buf, g_nvx[i].b, len); return 0; }
     if (id >= NV_SMS_BASE_ME_ID && id < NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2 && len >= 0xD0) {
         uint16 rec = (uint16)(id - NV_SMS_BASE_ME_ID);
         if (!g_rec_owner[rec]) return 1;
@@ -435,9 +508,9 @@ uint32 host_EFS_NvRead(uint16 id, uint16 len, void *buf) {
 
 uint32 host_EFS_NvWrite(uint16 id, uint16 len, const void *buf, uint8 async) {
     (void)async;
-    if ((id < NV_SMS_BASE_ME_ID || id >= NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2) && len <= 256) {
+    if ((id < NV_SMS_BASE_ME_ID || id >= NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2) && len <= 1024) {
         if (host_nv_falla) return 1;
-        for (int i = 0; i < 4; i++) if (g_nvx[i].id == id || !g_nvx[i].id) { g_nvx[i].id = id; g_nvx[i].len = len; memcpy(g_nvx[i].b, buf, len); return 0; }
+        for (int i = 0; i < NVX; i++) if (g_nvx[i].id == id || !g_nvx[i].id) { g_nvx[i].id = id; g_nvx[i].len = len; memcpy(g_nvx[i].b, buf, len); return 0; }
         return 1;
     }
     if (id >= NV_SMS_BASE_ME_ID && id < NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2 && len >= 0xD0) {
@@ -465,11 +538,19 @@ static void db_delete(DbMsg *m) {
         for (int p = 0; p < m->nparts; p++) { g_rec_owner[m->rec[p]] = 0; memset(g_rec_tag[m->rec[p]], 0, 8); }
     }
     m->used = 0;
+    g_lista_sucia = 1;
     if (g_del_n < DB_MAX) g_del_ids[g_del_n++] = (int)(m - g_db);
 }
 
+/* Cada cambio deja una confirmacion (0xA1C3) en la cola de la tarea de pantalla, que tiene 500
+ * lugares y solo se vacia cuando volvemos al sistema. Si se llena, el telefono se reinicia. */
+static int g_cnf_cola = 0, g_cnf_max = 0;
+int host_cnf_max(void) { return g_cnf_max; }
+static int cnf_step(void) { if (!g_cnf_cola) return 0; g_cnf_cola--; sms_v2_on_status_cnf(); return 1; }
+
 uint32 host_MNSMS_UpdateSmsStatus(uint32 sim, uint32 storage, uint16 rec, uint32 st) {
     DbMsg *m = NULL;
+    if (++g_cnf_cola > g_cnf_max) g_cnf_max = g_cnf_cola;
     if (storage == MN_SMS_STORAGE_SIM) {
         for (int i = 0; i < g_db_n; i++) {
             if (g_db[i].used && g_db[i].storage == MN_SMS_STORAGE_SIM && g_db[i].sim == sim && g_db[i].rec[0] == rec) m = &g_db[i];
@@ -565,7 +646,7 @@ void host_send_cnf(void) {
 }
 
 uint32 host_SendSmsWithData(uint32 sim, uint8 resend, const void *dest, const wchar *w, uint32 wl, const void *cb) {
-    (void)resend; (void)dest; (void)cb;
+    (void)dest; (void)cb;
     if (g_send_mode == HOST_SEND_REFUSED || g_pend_n >= 16) return 0;
     g_st.sends++;
     PendSend *q = &g_pend[g_pend_n++];
@@ -574,6 +655,7 @@ uint32 host_SendSmsWithData(uint32 sim, uint8 resend, const void *dest, const wc
     for (uint32 i = 0; i < wl && p < 1190; i++) { wchar c = w[i]; if (c < 0x80) q->body[p++] = (char)c; else if (c < 0x800) { q->body[p++] = (char)(0xC0 | (c >> 6)); q->body[p++] = (char)(0x80 | (c & 63)); }
         else { q->body[p++] = (char)(0xE0 | (c >> 12)); q->body[p++] = (char)(0x80 | ((c >> 6) & 63)); q->body[p++] = (char)(0x80 | (c & 63)); } }
     q->body[p] = 0;
+    if (resend) strcpy(q->body, "(TEXTO DE OTRO SMS)"); /* 0x88b41326: con is_resend ignora el texto y copia el ultimo leido */
     q->sim = (int)sim;
     q->mode = g_send_mode;
     strcpy(q->num, g_dest_num);
@@ -622,6 +704,7 @@ int host_voice_has_audio(void) { return g_v.audio; }
 uint8 host_voice_available(void) { return g_v.avail; }
 uint8 host_voice_start(void) { if (g_v.err == VOICE_ERR_MIC) return 0; g_v.starts++; g_v.rec = 1; g_v.audio = 0; g_v.busy = 0; return 1; }
 void host_voice_tick(void) { if (g_v.busy && g_v.waited < 0xFFF0) g_v.waited++; }
+uint8 host_voice_status(void) { return g_v.rec ? VOICE_ST_GRABA : 0u; }
 uint8 host_voice_level(void) { return (uint8)((g_ms / 100 * 5u + 3u) % 8u); }
 uint8 host_voice_stop(void) { if (!g_v.rec) return 0; g_v.rec = 0; g_v.audio = 1; g_v.busy = 1; g_v.waited = 0; return 1; }
 uint8 host_voice_poll(wchar *out, uint16 cap, uint16 *len) {
@@ -807,7 +890,14 @@ uint8 host_MMK_SendMsg(uint32 h, uint32 msg, const void *p) {
     if (e) return edit_proc(e, msg);
     Win *w = win_find(h); if (!w) return 0; return (uint8)w->proc(h, msg, p);
 }
-uint8 host_MMK_PostMsg(uint32 h, uint32 msg, const void *p, uint32 sz) { (void)sz; if (!win_find(h)) return 0; post(h, msg, p); return 1; }
+/* 0x8835a57c: si p no es nulo reserva sz bytes, los copia y entrega ESA direccion (no el valor) */
+uint8 host_MMK_PostMsg(uint32 h, uint32 msg, const void *p, uint32 sz) {
+    static uint8 copia[256][64]; static int k = 0;
+    if (!win_find(h)) return 0;
+    if (p) { k = (k + 1) & 255; if (sz && sz <= 64) memcpy(copia[k], p, sz); p = copia[k]; }
+    post(h, msg, p);
+    return 1;
+}
 uint8 host_MMK_StartWinTimer(uint32 win, uint32 ms, uint32 per, const char *f, uint32 l) {
     (void)f; (void)l;
     for (int i = 0; i < 16; i++) if (!g_tmr[i].used) { g_tmr[i] = (Tmr){ 1, (uint8)(i + 1), win, per ? ms : 0, g_ms + ms }; return (uint8)(i + 1); }
@@ -914,6 +1004,7 @@ static void dispatch_key(uint32 msg) {
 
 void host_pump(void) {
     for (int guard = 0; guard < 4000; guard++) {
+        if (cnf_step()) continue;
         if (g_pend_n && !g_hold_cnf) { host_send_cnf(); continue; }
         if (read_done_step()) continue;
         if (g_qh == g_qt) return;
@@ -927,6 +1018,9 @@ void host_pump(void) {
 
 extern void host_dictado_10ms(void) __attribute__((weak)); /* host_dictado.c: microfono y avisos de red */
 uint32 host_ms(void) { return g_ms; }
+
+/* La tarea de la pantalla trabada: pasa el tiempo, sigue el microfono, y nadie nos llama */
+void host_trabar(uint32 ms) { for (uint32 i = 0; i < ms; i += 10) { g_ms += 10; if (host_dictado_10ms) host_dictado_10ms(); } }
 
 void host_tick(uint32 ms) {
     uint32 end = g_ms + ms;
@@ -1061,3 +1155,13 @@ void host_init(uint32 now) {
 }
 
 void host_refresh_statusbar(void) { draw_native_statusbar(); }
+
+/* Apagar y prender: la RAM se pierde, la memoria permanente y los SMS guardados no */
+void host_reiniciar(void) {
+    while (g_nwin) host_MMK_CloseWin(g_win[g_nwin - 1].id);
+    g_qh = g_qt = 0; g_cnf_cola = 0; g_pend_n = 0;
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (rt) { if (rt->store) { host_SCI_FREE(rt->store->threads, __FILE__, 0); host_SCI_FREE(rt->store, __FILE__, 0); } host_SCI_FREE(rt, __FILE__, 0); }
+    for (int i = 0; i < g_db_n; i++) if (g_db[i].used) { for (int p = 0; p < 8; p++) g_db[i].node[p] = NULL; db_build_nodes(i); } else g_db[i].en_lista = 0;
+    g_lista_sucia = 1;
+}

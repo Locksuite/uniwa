@@ -163,7 +163,8 @@ typedef struct {
 #define STATE_MO_MT(f)        (((uint32)(f) >> 3) & 0xFu)
 #define STATE_SET_MO_MT(f, v) ((((uint32)(f)) & ~(0xFu << 3)) | (((uint32)(v) & 0xFu) << 3))
 #define STATE_BOX(f)          (((uint32)(f) >> 9) & 0x7u)
-#define STATE_DUAL_SYS(f)     ((STATE_STORAGE(f) == MN_SMS_STORAGE_ME) ? (((uint32)(f) >> 18) & 0x7u) : (((uint32)(f) >> 12) & 0x7u))
+/* La SIM esta en 12-14 para telefono y SIM (BootRead 0x88b5b800, GetAddrByOrder 0x88389088); 18-20 es la carpeta */
+#define STATE_DUAL_SYS(f)     (((uint32)(f) >> 12) & 0x7u)
 #define STATE_IS_LOCKED(f)    (((uint32)(f) >> 16) & 0x1u)
 
 /* Verified MMISMS_STATE_T (0x74 = 116 bytes) from 0x88389050 & 0x88af7c53 */
@@ -382,6 +383,11 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_SMS_IsInit            ((uint32 (*)(void))0x885e7dcfu)
 #define sdk_SMS_IsOrderReady      ((uint32 (*)(void))0x885e8a6fu)
 #define sdk_GetBoxCount           ((uint16 (*)(uint32 box))0x88b3cdc1u)
+/* Sacar un mensaje de la lista de Stock, o cambiarlo de estado (sacar + insertar una copia). El nodo
+ * viejo queda en cero y su memoria se reutiliza: despues de llamarlas no se puede volver a mirar.
+ * La sublista se elige por el estado que dice el nodo: nunca tocar flag antes de llamarlas. */
+#define sdk_UnlinkOrder           ((uint32 (*)(MMISMS_STATE_T *st))0x88b3c389u)
+#define sdk_ChangeOrder           ((uint32 (*)(MMISMS_STATE_T *st, MMISMS_STATE_T *copia))0x88b3cd93u)
 #define sdk_GetOrderByBox         ((MMISMS_STATE_T *(*)(uint32 box, uint16 idx))0x88b3be1bu)
 #define sdk_GetAddrByOrder        ((uint32 (*)(const MMISMS_STATE_T *st, uint32 *sim_out, char *ascii_out, uint32 max_len))0x88388ffdu)
 #define sdk_PB_GetNameByNumber    ((uint32 (*)(const void *bcd_len_ton_digits, MMI_STRING_T *out, uint32 max_len, uint32 zero))0x88af7c53u)
@@ -450,7 +456,10 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_sock_recv         ((int32  (*)(uint32 so, void *buf, uint32 len, uint32 flags))0x8832f8f7u)
 #define sdk_sock_errno        ((int32  (*)(uint32 so))0x8832f949u)
 #define sdk_sock_close        ((int32  (*)(uint32 so))0x8832f945u)
-#define sdk_gethostbyname_ext ((const uint8 *(*)(const char *name, uint32 netid))0x8832f2bdu)
+/* Una consulta DNS sin esperar: *err > 0 = todavia no. La funcion publica (0x8832f2bd) hace esto mismo en
+ * un lazo de hasta 10 s dentro de la tarea que la llama: desde la pantalla congela las teclas. */
+#define sdk_dns_consulta      ((const uint8 *(*)(const char *name, uint32 af, uint32 netif, int32 *err, void *cero))0x882de9a1u)
+#define sdk_dns_netif         ((uint32 (*)(uint32 netid))0x882a2fadu)
 #define sdk_AUDIO_CreateRec   ((uint32 (*)(uint32 codec, uint32 a1, uint32 dev, uint32 a3, void *buf, uint32 len, uint32 a6, uint32 a7, uint32 a8))0x883513fcu)
 #define sdk_AUDIO_Play        ((uint32 (*)(uint32 h, uint32 zero))0x8835142cu)
 #define sdk_AUDIO_Stop        ((uint32 (*)(uint32 h))0x88351424u)
@@ -458,7 +467,8 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_AUDIO_GetObject   ((uint32 *(*)(uint32 h))0x8809e32cu)
 #define sdk_AUDIO_GetDevice   ((uint32 *(*)(uint32 hdev))0x8809e344u)
 #define sdk_GetTickMs         ((uint32 (*)(void))0x8809e414u)
-#define sdk_AllowTurnOffBackLight ((void (*)(uint32 allow))0x88aa9fdfu)
+/* 0x88aa9fdf, que figuraba con este nombre, no hace nada: llama a dos funciones vacias */
+#define sdk_AllowTurnOffBackLight ((void (*)(uint32 allow))0x88aaaa5fu)
 #define V2000_HCODEC_NULL_PTR ((const volatile uint32 *)0x81703cb4u)   /* "NULL_CODEC" */
 #define V2000_HDEV_REC_PTR    ((const volatile uint32 *)0x81703cf8u)   /* "ARMVB_RECORD" */
 

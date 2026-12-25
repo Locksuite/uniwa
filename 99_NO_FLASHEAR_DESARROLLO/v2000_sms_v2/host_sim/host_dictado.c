@@ -87,13 +87,17 @@ static int so_idx(uint32 so, const char *q) {
     if (so < SO_BASE || k >= 8 || !g_so[k].usado) { falta("%s sobre un socket que no existe (%#x)", q, so); return -1; }
     return (int)k;
 }
-const uint8 *host_gethostbyname_ext(const char *n, uint32 netid) {
+uint32 host_dns_netif(uint32 netid) { return 0x00515100u + netid; }
+const uint8 *host_dns_consulta(const char *n, uint32 af, uint32 netif, int32 *err, void *cero) {
     static uint32 he[7]; static uint32 lista[2]; static uint8 ip[4] = { 127, 0, 0, 1 };
     g_hd.dns_consultas++;
-    if (!g_pdp.on || netid != g_pdp.netid) falta("DNS sin datos moviles");
+    if (!g_pdp.on || netif != host_dns_netif(g_pdp.netid)) falta("DNS sin datos moviles");
+    if (af != 2 || !err || cero) falta("DNS con argumentos raros");
+    *err = 3;                       /* pendiente */
     if (g_hd.sin_red) return NULL;
     if (g_hd.dns_falta) { g_hd.dns_falta--; return NULL; }
     if (strcmp(n, "dictado.prueba")) return NULL;
+    *err = 0;
     lista[0] = (uint32)ip; lista[1] = 0;
     memset(he, 0, sizeof(he)); he[3] = 4; he[6] = (uint32)lista;
     return (const uint8 *)he;

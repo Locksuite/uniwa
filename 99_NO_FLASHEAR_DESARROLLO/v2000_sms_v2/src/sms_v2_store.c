@@ -367,6 +367,20 @@ static uint8 node_is_valid_sms(const MMISMS_STATE_T *st) {
     return (STATE_BOX(st->flag) == 0u) ? 1u : 0u;
 }
 
+/* Siguiente de la misma sublista (+0x60), o PNULL */
+static MMISMS_STATE_T *node_next(const MMISMS_STATE_T *cur) {
+    MMISMS_STATE_T *n = cur ? cur->next_ptr : PNULL;
+    return (n && ((uint32)n >> 28) == 8u) ? n : PNULL;
+}
+
+/* Mensaje idx de la bandeja, sabiendo el anterior. GetOrderByBox cuenta desde el principio cada vez:
+ * recorrer 1500 asi costaba 1,1 millones de saltos por pasada. Solo se lo llama al empezar y al
+ * pasar de una sublista a la otra (la entrada son dos: no leidos y leidos). */
+static MMISMS_STATE_T *node_step(uint32 box, uint16 idx, const MMISMS_STATE_T *prev) {
+    MMISMS_STATE_T *n = node_next(prev);
+    return n ? n : sdk_GetOrderByBox(box, idx);
+}
+
 
 /* GetAddrByOrder (0x88388ffc) devuelve 0 y no escribe nada para remitentes alfanumericos
  * (SUBE, bancos, la operadora): en ese caso se lee la direccion del propio nodo. */
@@ -784,9 +798,11 @@ static uint8 pick_recent_threads(SmsV2Pick *p, uint16 limit) {
 
     uint16 scanned = 0u;
     for (uint32 box = 1u; box <= 4u; box++) {
+        MMISMS_STATE_T *cur = PNULL;
         uint16 cnt = sdk_GetBoxCount(box);
         for (uint16 idx = 0u; idx < cnt && scanned < SMSV2_INDEX_MAX; idx++) {
-            MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+            cur = node_step(box, idx, cur);
+            if (!cur) break;
             char raw[SMSV2_NUM_MAX];
             char key[SMSV2_KEY_MAX];
             uint8 mo_mt = 0u;
@@ -840,6 +856,7 @@ static void pick_free(SmsV2Pick *p) {
 void sms_v2_rebuild_threads(void) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
+    sms_v2_drafts_load();
     SmsV2Store *st = sms_v2_store();
 
     char old_key[SMSV2_KEY_MAX];
@@ -885,9 +902,11 @@ void sms_v2_rebuild_threads(void) {
         if (filtering) rt->threads_dropped = pick.dropped;
         uint16 scanned = 0u;
         for (uint32 box = 1u; box <= 4u; box++) {
+            MMISMS_STATE_T *cur = PNULL;
             uint16 cnt = sdk_GetBoxCount(box);
             for (uint16 idx = 0u; idx < cnt && scanned < SMSV2_INDEX_MAX; idx++) {
-                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+                cur = node_step(box, idx, cur);
+                if (!cur) break;
                 char raw[SMSV2_NUM_MAX];
                 char key[SMSV2_KEY_MAX];
                 uint8 mo_mt = 0u;
@@ -1096,7 +1115,12 @@ static void load_window(SmsV2Runtime *rt, uint16 start) {
     }
 }
 
-void sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISMS_STATE_T *anchor) {
+/* Identidad de un mensaje. El puntero al nodo no sirve: Stock lo mueve al marcarlo leido. 0 = ninguno */
+uint32 sms_v2_msg_id(const SmsV2Msg *m) {
+    return (m && m->node_ptr) ? (0x80000000u | ((uint32)(m->dual_sys & 1u) << 20) | ((uint32)m->storage << 16) | m->record_id) : 0u;
+}
+
+void sms_v2_load_thread_anchor(const char *key, const char *raw_num, uint32 anchor) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt || !key) return;
 
@@ -1134,7 +1158,8 @@ void sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISM
     uint16 start = (n > SMSV2_WIN_MSGS) ? (uint16)(n - SMSV2_WIN_MSGS) : 0u;
     if (anchor) {
         for (uint16 p = 0u; p < n; p++) {
-            if (st->idx[st->thread_msgs[p]].node == anchor) {
+            const SmsV2IdxEnt *e = &st->idx[st->thread_msgs[p]];
+            if ((0x80000000u | ((uint32)((e->flags >> 2) & 1u) << 20) | ((uint32)(e->flags & 3u) << 16) | e->rec_id) == anchor) {
                 start = (p >= SMSV2_WIN_MSGS / 2u) ? (uint16)(p - SMSV2_WIN_MSGS / 2u) : 0u;
                 break;
             }
@@ -1150,7 +1175,7 @@ void sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISM
 }
 
 void sms_v2_load_thread(const char *key, const char *raw_num) {
-    sms_v2_load_thread_anchor(key, raw_num, PNULL);
+    sms_v2_load_thread_anchor(key, raw_num, 0u);
 }
 
 /* Paginacion: dir < 0 = mensajes anteriores, dir > 0 = posteriores.
@@ -1179,10 +1204,12 @@ int16 sms_v2_thread_page(int8 dir) {
 static void sync_system_unread_counters(void) {
     uint16 s0 = 0u, s1 = 0u;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
+        MMISMS_STATE_T *cur = PNULL;
         uint16 cnt = sdk_GetBoxCount(1u);
         if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
         for (uint16 idx = 0u; idx < cnt; idx++) {
-            MMISMS_STATE_T *cur = sdk_GetOrderByBox(1u, idx);
+            cur = node_step(1u, idx, cur);
+            if (!cur) break;
             if (!node_is_valid_sms(cur)) continue;
             uint8 mo_mt = (uint8)STATE_MO_MT(cur->flag);
             if (mo_mt == MMISMS_MT_NOT_READ || mo_mt == MMISMS_MT_SR_NOT_READ) {
@@ -1198,141 +1225,288 @@ static void sync_system_unread_counters(void) {
     sdk_UpdateSmsIcon(0u);
 }
 
-/* Marca un mensaje (todas sus partes) como leido / no leido en RAM y en el almacenamiento */
-static void set_node_read_state(MMISMS_STATE_T *cur, uint8 mark_read) {
-    MMISMS_STATE_T *seg = cur;
-    uint8 seg_g = 0u;
-    while (seg && ((uint32)seg >> 28) == 8u && seg_g++ < 16u) {
-        uint8 st = (uint8)STATE_STORAGE(seg->flag);
-        uint8 sim = (uint8)(STATE_DUAL_SYS(seg->flag) & 1u);
-        uint8 smt = (uint8)STATE_MO_MT(seg->flag);
-        if (mark_read && (smt == MMISMS_MT_NOT_READ || smt == MMISMS_MT_SR_NOT_READ)) {
-            seg->flag = STATE_SET_MO_MT(seg->flag,
-                                        (smt == MMISMS_MT_NOT_READ) ? MMISMS_MT_HAVE_READ : MMISMS_MT_SR_HAVE_READ);
-            sdk_MNSMS_UpdateSmsStatus(sim, st, seg->record_id, MN_SMS_MT_READED);
-        } else if (!mark_read && (smt == MMISMS_MT_HAVE_READ || smt == MMISMS_MT_SR_HAVE_READ)) {
-            seg->flag = STATE_SET_MO_MT(seg->flag,
-                                        (smt == MMISMS_MT_HAVE_READ) ? MMISMS_MT_NOT_READ : MMISMS_MT_SR_NOT_READ);
-            sdk_MNSMS_UpdateSmsStatus(sim, st, seg->record_id, MN_SMS_MT_TO_BE_READ);
-        }
-        seg = seg->longsms_next;
-    }
+/* --- Cambios de a muchos --------------------------------------------------------------------------
+ * Cada cambio de estado deja una confirmacion en la cola de la tarea de pantalla (500 lugares). Esa
+ * cola no se vacia mientras nosotros trabajamos: con cientos de mensajes seguidos se llena y el
+ * telefono se reinicia. Por eso: hasta JOB_SYNC de una vez, y si hay mas, tandas con un timer. */
+#define JOB_SYNC     40u   /* partes que se hacen en el momento */
+#define JOB_VENTANA  40u   /* confirmaciones pendientes como maximo mientras corre un trabajo */
+#define MSG_PARTES   16u
+
+static uint8 node_parts(MMISMS_STATE_T *cur, MMISMS_STATE_T **out) {
+    uint8 n = 0u;
+    while (cur && ((uint32)cur >> 28) == 8u && n < MSG_PARTES) { out[n++] = cur; cur = cur->longsms_next; }
+    return n;
 }
 
-/* Leer marca TODO lo recibido del hilo; "no leido" marca solo el ultimo recibido
- * (antes marcaba los 300 del hilo y el contador del telefono quedaba en 300). */
-static void set_thread_read_state(const char *key, uint8 mark_read) {
+static void ask_status(const MMISMS_STATE_T *seg, uint32 st) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (rt) rt->cnf_pend++;
+    (void)sdk_MNSMS_UpdateSmsStatus((uint8)(STATE_DUAL_SYS(seg->flag) & 1u), (uint8)STATE_STORAGE(seg->flag), seg->record_id, st);
+}
+
+void sms_v2_on_status_cnf(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (rt && rt->cnf_pend > 0u) rt->cnf_pend--;
+}
+
+/* Marca un mensaje (todas sus partes) como leido / no leido, igual que Stock (0x88b3db48): copia del
+ * nodo con el estado nuevo y ChangeOrder. Cambiar solo el estado dejaba el nodo en la sublista de no
+ * leidos con estado "leido", y la siguiente vez que Stock lo sacaba pisaba la cabeza de la otra.
+ * El nodo cambia de lugar: despues de esto no se puede usar cur. Devuelve las partes cambiadas. */
+static uint16 set_node_read_state(MMISMS_STATE_T *cur, uint8 mark_read) {
+    MMISMS_STATE_T *seg[MSG_PARTES];
+    uint8 n = node_parts(cur, seg);
+    uint16 done = 0u;
+    for (uint8 i = 0u; i < n; i++) {
+        uint8 smt = (uint8)STATE_MO_MT(seg[i]->flag), nw = 0u;
+        if (mark_read) {
+            if (smt == MMISMS_MT_NOT_READ) nw = MMISMS_MT_HAVE_READ;
+            else if (smt == MMISMS_MT_SR_NOT_READ) nw = MMISMS_MT_SR_HAVE_READ;
+        } else {
+            if (smt == MMISMS_MT_HAVE_READ) nw = MMISMS_MT_NOT_READ;
+            else if (smt == MMISMS_MT_SR_HAVE_READ) nw = MMISMS_MT_SR_NOT_READ;
+        }
+        if (!nw) continue;
+        ask_status(seg[i], mark_read ? MN_SMS_MT_READED : MN_SMS_MT_TO_BE_READ);
+        MMISMS_STATE_T copy;
+        sdk_SCI_MEMCPY(&copy, seg[i], sizeof(copy));
+        copy.flag = STATE_SET_MO_MT(copy.flag, nw) & ~0x20100u; /* Stock limpia los mismos dos bits */
+        (void)sdk_ChangeOrder(seg[i], &copy);
+        done++;
+    }
+    return done;
+}
+
+static uint8 node_is_unread(const MMISMS_STATE_T *cur) {
+    uint8 m = (uint8)STATE_MO_MT(cur->flag);
+    return (m == MMISMS_MT_NOT_READ || m == MMISMS_MT_SR_NOT_READ) ? 1u : 0u;
+}
+
+static uint8 node_in_keys(const MMISMS_STATE_T *cur, char (*keys)[SMSV2_KEY_MAX], uint16 nkeys) {
+    char raw[SMSV2_NUM_MAX], k[SMSV2_KEY_MAX];
+    sms_v2_node_addr(cur, raw, sizeof(raw));
+    sms_v2_normalize_number(raw, k, sizeof(k));
+    for (uint16 i = 0u; i < nkeys; i++) if (cstr_eq(k, keys[i])) return 1u;
+    return 0u;
+}
+
+/* Marca como leidos los no leidos de esas conversaciones, hasta 'max' partes. *left = 1 si quedan. */
+static uint16 read_some(char (*keys)[SMSV2_KEY_MAX], uint16 nkeys, uint16 max, uint8 *left) {
+    uint16 done = 0u;
+    *left = 0u;
+    if (!sdk_SMS_IsInit() && !sdk_SMS_IsOrderReady()) return 0u;
+    MMISMS_STATE_T *cur = PNULL, *next = PNULL;
+    uint16 cnt = sdk_GetBoxCount(1u);
+    if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
+    for (uint16 idx = 0u, seen = 0u; seen < cnt; seen++) {
+        cur = next ? next : sdk_GetOrderByBox(1u, idx);
+        next = PNULL;
+        if (!cur || !node_is_unread(cur)) break; /* los no leidos van primero */
+        MMISMS_STATE_T *nx = node_next(cur);
+        if (!node_is_valid_sms(cur) || !node_in_keys(cur, keys, nkeys)) { idx++; next = nx; continue; }
+        if (done >= max) { *left = 1u; break; }
+        done = (uint16)(done + set_node_read_state(cur, 1u)); /* sale de esta sublista: idx no avanza */
+        next = nx;
+    }
+    return done;
+}
+
+/* "No leido" marca solo el ultimo recibido (antes marcaba los 300 del hilo y el contador del
+ * telefono quedaba en 300). */
+void sms_v2_mark_thread_unread(const char *key) {
     if (!key || !key[0]) return;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
-        MMISMS_STATE_T *newest = PNULL;
+        MMISMS_STATE_T *newest = PNULL, *cur = PNULL;
         uint32 newest_t = 0u;
         uint16 newest_seq = 0u;
         uint16 cnt = sdk_GetBoxCount(1u);
         if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
         for (uint16 idx = 0u; idx < cnt; idx++) {
-            MMISMS_STATE_T *cur = sdk_GetOrderByBox(1u, idx);
+            cur = node_step(1u, idx, cur);
+            if (!cur) break;
             if (!node_is_valid_sms(cur)) continue;
             uint8 mo_mt = (uint8)STATE_MO_MT(cur->flag);
             if (mo_mt < MMISMS_MT_NOT_READ || mo_mt > MMISMS_MT_SR_HAVE_READ) continue;
-            if (mark_read && mo_mt != MMISMS_MT_NOT_READ && mo_mt != MMISMS_MT_SR_NOT_READ) continue;
             char raw[SMSV2_NUM_MAX], k[SMSV2_KEY_MAX];
             sms_v2_node_addr(cur, raw, sizeof(raw));
             sms_v2_normalize_number(raw, k, sizeof(k));
             if (!cstr_eq(k, key)) continue;
-            if (mark_read) {
-                set_node_read_state(cur, 1u);
-            } else {
-                uint16 seq = 0u;
-                uint32 t = (STATE_STORAGE(cur->flag) == MN_SMS_STORAGE_ME)
-                           ? sms_v2_get_effective_time(cur->record_id, cur->time, &seq) : cur->time;
-                if (!newest || t > newest_t || (t == newest_t && seq >= newest_seq)) {
-                    newest = cur;
-                    newest_t = t;
-                    newest_seq = seq;
-                }
+            uint16 seq = 0u;
+            uint32 t = (STATE_STORAGE(cur->flag) == MN_SMS_STORAGE_ME)
+                       ? sms_v2_get_effective_time(cur->record_id, cur->time, &seq) : cur->time;
+            if (!newest || t > newest_t || (t == newest_t && seq >= newest_seq)) {
+                newest = cur;
+                newest_t = t;
+                newest_seq = seq;
             }
         }
-        if (newest) set_node_read_state(newest, 0u);
+        if (newest) (void)set_node_read_state(newest, 0u);
     }
     sync_system_unread_counters();
 }
 
-void sms_v2_mark_thread_read(const char *key)   { set_thread_read_state(key, 1u); }
-void sms_v2_mark_thread_unread(const char *key) { set_thread_read_state(key, 0u); }
+uint8 sms_v2_mark_thread_read(const char *key) {
+    char k[1][SMSV2_KEY_MAX];
+    uint8 left = 0u;
+    if (!key || !key[0]) return 0u;
+    cstr_copy(k[0], key, SMSV2_KEY_MAX);
+    if (read_some(k, 1u, JOB_SYNC, &left) > 0u) sync_system_unread_counters();
+    return left;
+}
 
-/* Suelta en RAM + almacenamiento un mensaje con todas sus partes */
-static void free_node_chain(MMISMS_STATE_T *cur) {
-    MMISMS_STATE_T *seg = cur;
-    uint8 pguard = 0u;
+/* Suelta en el almacenamiento y saca de la lista un mensaje con todas sus partes. Antes solo se
+ * cambiaba el estado: el nodo quedaba en la lista de Stock, y al juntar 1760 entre vivos y borrados
+ * los SMS nuevos se guardaban pero no aparecian hasta reiniciar. Devuelve las partes borradas. */
+static uint16 free_node_chain(MMISMS_STATE_T *cur) {
+    MMISMS_STATE_T *seg[MSG_PARTES];
+    uint8 n = node_parts(cur, seg);
     SmsV2Runtime *rt = sms_v2_rt();
-    while (seg && ((uint32)seg >> 28) == 8u && pguard++ < 16u) {
-        MMISMS_STATE_T *next = seg->longsms_next;
-        uint8 st  = (uint8)STATE_STORAGE(seg->flag);
-        uint8 sim = (uint8)(STATE_DUAL_SYS(seg->flag) & 1u);
-        uint16 rid = seg->record_id;
-        seg->flag = STATE_SET_MO_MT(seg->flag, 0u) | (0x7u << 9);
-        sdk_MNSMS_UpdateSmsStatus(sim, st, rid, MN_SMS_FREE_SPACE);
+    for (uint8 i = 0u; i < n; i++) {
+        uint16 rid = seg[i]->record_id;
+        uint8 st = (uint8)STATE_STORAGE(seg[i]->flag);
+        ask_status(seg[i], MN_SMS_FREE_SPACE);
+        (void)sdk_UnlinkOrder(seg[i]);
         if (st == MN_SMS_STORAGE_ME && rid < MMISMS_MAX_ME_NUM_V2) {
             if (sms_v2_get_lock_nv8(rid)) sms_v2_set_lock_nv8(rid, 0u); /* no gastar flash si ya estaba en 0 */
             if (rt) rt->rtc_me[rid].valid = 0u; /* el rec_id puede reutilizarse */
         }
-        seg = next;
     }
+    return n;
+}
+
+static uint8 node_is_kept(MMISMS_STATE_T *cur) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !rt->keep_n || STATE_STORAGE(cur->flag) != MN_SMS_STORAGE_ME) return 0u;
+    MMISMS_STATE_T *seg[MSG_PARTES];
+    uint8 n = node_parts(cur, seg);
+    for (uint8 i = 0u; i < n; i++)
+        for (uint8 j = 0u; j < rt->keep_n; j++) if (rt->keep_rec[j] == seg[i]->record_id) return 1u;
+    return 0u;
+}
+
+/* Borra mensajes de esas conversaciones, hasta 'max' partes (max = 0: solo contar). */
+static uint16 delete_some(char (*keys)[SMSV2_KEY_MAX], uint16 nkeys, uint16 max, uint8 *left) {
+    uint16 done = 0u;
+    *left = 0u;
+    if (!sdk_SMS_IsInit() && !sdk_SMS_IsOrderReady()) return 0u;
+    for (uint32 box = 1u; box <= 4u; box++) {
+        MMISMS_STATE_T *cur = PNULL, *next = PNULL;
+        uint16 cnt = sdk_GetBoxCount(box);
+        if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
+        for (uint16 idx = 0u, seen = 0u; seen < cnt; seen++) {
+            cur = next ? next : sdk_GetOrderByBox(box, idx);
+            next = PNULL;
+            if (!cur) break;
+            MMISMS_STATE_T *nx = node_next(cur);
+            if (!node_is_valid_sms(cur) || !node_in_keys(cur, keys, nkeys) || node_is_kept(cur)) { idx++; next = nx; continue; }
+            if (max == 0u) {
+                MMISMS_STATE_T *seg[MSG_PARTES];
+                done = (uint16)(done + node_parts(cur, seg));
+                idx++; next = nx;
+                continue;
+            }
+            if (done >= max) { *left = 1u; return done; }
+            done = (uint16)(done + free_node_chain(cur)); /* el siguiente ocupa este lugar: idx no avanza */
+            next = nx;
+        }
+    }
+    return done;
 }
 
 void sms_v2_delete_message(uint16 rec_id, uint8 storage, uint8 dual_sys) {
     uint8 found = 0u;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         for (uint32 box = 1u; box <= 4u && !found; box++) {
+            MMISMS_STATE_T *cur = PNULL;
             uint16 cnt = sdk_GetBoxCount(box);
             if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
             for (uint16 idx = 0u; idx < cnt; idx++) {
-                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+                cur = node_step(box, idx, cur);
+                if (!cur) break;
                 if (!node_is_valid_sms(cur)) continue;
                 if (cur->record_id != rec_id || STATE_STORAGE(cur->flag) != storage) continue;
                 /* En la SIM el indice se repite: el registro 5 existe en la SIM 1 y en la SIM 2 */
                 if (storage != MN_SMS_STORAGE_ME && (STATE_DUAL_SYS(cur->flag) & 1u) != (uint32)(dual_sys & 1u)) continue;
-                free_node_chain(cur);
+                (void)free_node_chain(cur);
                 found = 1u;
                 break;
             }
         }
     }
-    if (!found) {
-        sdk_MNSMS_UpdateSmsStatus(dual_sys, storage, rec_id, MN_SMS_FREE_SPACE);
-        if (storage == MN_SMS_STORAGE_ME && rec_id < MMISMS_MAX_ME_NUM_V2) {
-            if (sms_v2_get_lock_nv8(rec_id)) sms_v2_set_lock_nv8(rec_id, 0u);
-            SmsV2Runtime *rt = sms_v2_rt();
-            if (rt) rt->rtc_me[rec_id].valid = 0u;
-        }
-    }
-    sync_system_unread_counters();
+    /* Si no esta en la lista ya lo borro otro, y ese numero de registro puede ser de un SMS nuevo:
+     * no se toca el almacenamiento (antes se borraba igual). */
+    if (found) sync_system_unread_counters();
 }
 
-static void delete_thread_messages(const char *key) {
-    if (!sdk_SMS_IsInit() && !sdk_SMS_IsOrderReady()) return;
-    for (uint32 box = 1u; box <= 4u; box++) {
-        uint16 cnt = sdk_GetBoxCount(box);
-        if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
-        for (uint16 idx = 0u; idx < cnt; idx++) {
-            MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
-            if (!node_is_valid_sms(cur)) continue;
-            char raw[SMSV2_NUM_MAX], k[SMSV2_KEY_MAX];
-            sms_v2_node_addr(cur, raw, sizeof(raw));
-            sms_v2_normalize_number(raw, k, sizeof(k));
-            if (cstr_eq(k, key)) free_node_chain(cur);
-        }
+/* Empieza un trabajo sobre 'n' conversaciones. Si es chico lo termina aca y devuelve 0; si no, deja
+ * el resto para sms_v2_job_step y devuelve 1 (la pantalla abre DLG_BUSY). keys pasa a ser del trabajo. */
+static uint8 job_start(SmsV2Runtime *rt, uint8 kind, char (*keys)[SMSV2_KEY_MAX], uint16 n) {
+    uint8 left = 0u;
+    sms_v2_job_end();
+    uint16 total = (kind == JOB_DELETE) ? delete_some(keys, n, 0u, &left) : 0u;
+    uint16 done = (kind == JOB_DELETE) ? delete_some(keys, n, JOB_SYNC, &left) : read_some(keys, n, JOB_SYNC, &left);
+    sync_system_unread_counters();
+    if (!left) return 0u;
+    rt->job_kind  = kind;
+    rt->job_keys  = keys;
+    rt->job_nkeys = n;
+    rt->job_done  = done;
+    rt->job_total = total;
+    rt->job_quiet = 0u;
+    return 1u;
+}
+
+void sms_v2_job_end(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return;
+    if (rt->job_keys) sdk_SCI_FREE(rt->job_keys, __FILE__, __LINE__);
+    rt->job_keys  = PNULL;
+    rt->job_nkeys = 0u;
+    rt->job_kind  = JOB_NONE;
+}
+
+/* Una tanda: solo pide cambios nuevos cuando Stock ya confirmo los anteriores */
+uint8 sms_v2_job_step(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || rt->job_kind == JOB_NONE || !rt->job_keys) return 0u;
+    if (rt->cnf_pend >= JOB_VENTANA) {
+        /* 3 s sin una sola confirmacion: no van a llegar mas (o no las cuenta): seguir despacio */
+        if (++rt->job_quiet < 30u) return 1u;
+        rt->cnf_pend = (uint16)(JOB_VENTANA - 10u);
     }
+    rt->job_quiet = 0u;
+    uint8 left = 0u;
+    uint16 max = (uint16)(JOB_VENTANA - rt->cnf_pend);
+    uint16 n = (rt->job_kind == JOB_DELETE) ? delete_some(rt->job_keys, rt->job_nkeys, max, &left)
+                                            : read_some(rt->job_keys, rt->job_nkeys, max, &left);
+    rt->job_done = (uint16)(rt->job_done + n);
+    if (left && n > 0u) return 1u;
+    sync_system_unread_counters();
+    sms_v2_job_end();
+    return 0u;
+}
+
+/* "Marcar como leido" desde la lista: todos. Si son muchos queda un trabajo (job_kind) para DLG_BUSY */
+void sms_v2_read_all(const char *key) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !key || !key[0]) return;
+    char (*keys)[SMSV2_KEY_MAX] = (char (*)[SMSV2_KEY_MAX])sdk_SCI_ALLOCA(SMSV2_KEY_MAX, __FILE__, __LINE__);
+    if (!keys) return;
+    cstr_copy(keys[0], key, SMSV2_KEY_MAX);
+    if (!job_start(rt, JOB_READ, keys, 1u)) sdk_SCI_FREE(keys, __FILE__, __LINE__);
 }
 
 void sms_v2_delete_thread(const char *key) {
-    if (!key || !key[0]) return;
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || !key || !key[0]) return;
     sms_v2_clear_draft(key);
     if (sms_v2_is_orphan_key(key)) return;
-    delete_thread_messages(key);
-    SmsV2Runtime *rt = sms_v2_rt();
-    if (rt) sms_v2_voice_rest_move(rt, key, PNULL);
-    sync_system_unread_counters();
+    char (*keys)[SMSV2_KEY_MAX] = (char (*)[SMSV2_KEY_MAX])sdk_SCI_ALLOCA(SMSV2_KEY_MAX, __FILE__, __LINE__);
+    if (!keys) return;
+    cstr_copy(keys[0], key, SMSV2_KEY_MAX);
+    if (!job_start(rt, JOB_DELETE, keys, 1u)) sdk_SCI_FREE(keys, __FILE__, __LINE__);
+    sms_v2_voice_rest_move(rt, key, PNULL);
 }
 
 void sms_v2_delete_selected_threads(void) {
@@ -1340,14 +1514,17 @@ void sms_v2_delete_selected_threads(void) {
     if (!rt) return;
     /* La lista esta congelada mientras se eligen conversaciones (list_win_proc no la
      * rearma en multi_del_mode): lo marcado es exactamente lo que se ve. */
+    uint16 n = 0u;
+    char (*keys)[SMSV2_KEY_MAX] = (char (*)[SMSV2_KEY_MAX])sdk_SCI_ALLOCA((uint32)SMSV2_KEY_MAX * SMSV2_MAX_THREADS, __FILE__, __LINE__);
+    if (!keys) return;
     for (uint16 i = 0u; i < rt->list_count && rt->threads; i++) {
         SmsV2ThreadSummary *t = &SMSV2_LT(rt, i);
         if (!t->selected) continue;
         t->selected = 0u;
         sms_v2_clear_draft(t->key);
-        if (!sms_v2_is_orphan_key(t->key)) delete_thread_messages(t->key);
+        if (!sms_v2_is_orphan_key(t->key)) cstr_copy(keys[n++], t->key, SMSV2_KEY_MAX);
     }
-    sync_system_unread_counters();
+    if (n == 0u || !job_start(rt, JOB_DELETE, keys, n)) sdk_SCI_FREE(keys, __FILE__, __LINE__);
     rt->multi_del_mode = 0u;
     sms_v2_rebuild_threads();
 }
@@ -1356,12 +1533,15 @@ void sms_v2_get_me_usage(uint16 *used_out, uint16 *max_out) {
     uint16 used = 0u;
     if (sdk_SMS_IsInit() || sdk_SMS_IsOrderReady()) {
         for (uint32 box = 1u; box <= 4u; box++) {
+            MMISMS_STATE_T *cur = PNULL;
             uint16 cnt = sdk_GetBoxCount(box);
             if (cnt > SMSV2_INDEX_MAX) cnt = SMSV2_INDEX_MAX;
             for (uint16 idx = 0u; idx < cnt; idx++) {
-                MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+                cur = node_step(box, idx, cur);
+                if (!cur) break;
                 if (node_is_valid_sms(cur) && STATE_STORAGE(cur->flag) == MN_SMS_STORAGE_ME) {
-                    used++;
+                    MMISMS_STATE_T *seg[MSG_PARTES];
+                    used = (uint16)(used + node_parts(cur, seg)); /* un SMS largo ocupa varios lugares */
                 }
             }
         }
@@ -1420,9 +1600,11 @@ uint8 sms_v2_resolve_send_sim(const char *key, uint8 *need_ask_out) {
 static MMISMS_STATE_T *newest_me_in_box(uint32 box) {
     MMISMS_STATE_T *best = PNULL;
     if (!sdk_SMS_IsInit() && !sdk_SMS_IsOrderReady()) return PNULL;
+    MMISMS_STATE_T *cur = PNULL;
     uint16 cnt = sdk_GetBoxCount(box);
     for (uint16 idx = 0u; idx < cnt && idx < 40u; idx++) {
-        MMISMS_STATE_T *cur = sdk_GetOrderByBox(box, idx);
+        cur = node_step(box, idx, cur);
+        if (!cur) break;
         if (!node_is_valid_sms(cur) || STATE_STORAGE(cur->flag) != MN_SMS_STORAGE_ME) continue;
         if (!best || cur->time > best->time) best = cur;
     }
@@ -1478,9 +1660,35 @@ static void append_sending_bubble(SmsV2Runtime *rt) {
     m->body_len = rt->last_send_len;
 }
 
-uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, uint16 len, uint8 is_resend) {
+/* El proximo envio reintenta este fallido: si sale (o vuelve a fallar y deja otro), el viejo se borra */
+void sms_v2_retry_of(uint16 rec_id, uint32 time) {
     SmsV2Runtime *rt = sms_v2_rt();
-    if (!rt || !raw_num || !raw_num[0] || !text || len == 0u) return 0u;
+    if (!rt) return;
+    rt->retry_valid = 2u;
+    rt->retry_rec   = rec_id;
+    rt->retry_time  = time;
+}
+
+static void drop_retried(SmsV2Runtime *rt) {
+    MMISMS_STATE_T *cur = PNULL;
+    uint16 cnt = sdk_GetBoxCount(3u);
+    for (uint16 idx = 0u; idx < cnt && idx < SMSV2_INDEX_MAX; idx++) {
+        cur = node_step(3u, idx, cur);
+        if (!cur) return;
+        if (node_is_valid_sms(cur) && STATE_STORAGE(cur->flag) == MN_SMS_STORAGE_ME &&
+            STATE_MO_MT(cur->flag) == MMISMS_MO_SEND_FAIL && cur->record_id == rt->retry_rec && cur->time == rt->retry_time) {
+            (void)free_node_chain(cur);
+            return;
+        }
+    }
+}
+
+uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, uint16 len) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return 0u;
+    uint8 retry = (rt->retry_valid == 2u) ? 1u : 0u;
+    rt->retry_valid = 0u;
+    if (!raw_num || !raw_num[0] || !text || len == 0u) return 0u;
     if (sms_v2_is_alnum_sender(raw_num)) return 0u; /* un remitente con nombre no es un destino */
     if (!sdk_IsSimOk(sim)) return 0u;
     if (len >= SMSV2_MAX_MSG_CHARS) return 0u; /* nunca mandar un mensaje cortado: avisa quien llama */
@@ -1497,7 +1705,9 @@ uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, ui
 
     /* Native MMISMS_DEST_ADDR_INFO_T (0x1034 bytes) populated via WordlistWin's exact ABI:
        sdk_ClearDestList() + sdk_AppendDestAddr(num_ascii, num_len, buf + 2), then
-       sdk_SendSmsWithData(sim, is_resend, buf, wstr, wlen, NULL) */
+       sdk_SendSmsWithData(sim, 0, buf, wstr, wlen, NULL).
+       El segundo dato (is_resend) va siempre en 0: con 1, Stock (0x88b41326) no manda este texto sino
+       el ultimo SMS que leyo, asi que "Reintentar" le mandaba a uno el mensaje de otro. */
     uint8 *dest_buf = (uint8 *)sdk_SCI_ALLOCA(0x1034u, __FILE__, __LINE__);
     if (!dest_buf) return 0u;
     sdk_SCI_MEMCLR(dest_buf, 0x1034u);
@@ -1511,12 +1721,13 @@ uint8 sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, ui
     if (rt->send_in_progress < 200u) rt->send_in_progress++; /* envios sin confirmar */
     rt->active_send_sim = sim;
 
-    uint32 res = sdk_SendSmsWithData(sim, is_resend, dest_buf, rt->last_send_body, len, PNULL);
+    uint32 res = sdk_SendSmsWithData(sim, 0u, dest_buf, rt->last_send_body, len, PNULL);
     sdk_SCI_FREE(dest_buf, __FILE__, __LINE__);
     if (res == 0u) {
         if (rt->send_in_progress > 0u) rt->send_in_progress--;
         return 0u;
     }
+    rt->retry_valid = retry;
 
     append_sending_bubble(rt);
     return 1u;
@@ -1535,7 +1746,12 @@ void sms_v2_on_send_cnf(uint32 success, uint32 sim) {
         MMISMS_STATE_T *n = newest_me_in_box(2u + bi);
         if (n && (n != rt->sent_head[bi] || n->time != rt->sent_head_time[bi] || n->record_id != rt->sent_head_rec[bi])) {
             sms_v2_stamp_record_rtc(n->record_id, sms_v2_now_rtc());
-        }
+        } else n = PNULL;
+        rt->fail_rec = 0xFFFFu;
+        if (n && !success) { rt->fail_rec = n->record_id; rt->fail_time = n->time; }
+        /* Con otro envio en viaje no se sabe de cual es esta confirmacion: dejar el fallido */
+        if (rt->retry_valid && rt->send_in_progress == 0u && (success || n)) drop_retried(rt);
+        rt->retry_valid = 0u;
         snapshot_sent_heads(rt);
     }
 
@@ -1544,7 +1760,7 @@ void sms_v2_on_send_cnf(uint32 success, uint32 sim) {
         rt->msgs[rt->msg_count - 1u].status = success ? 0u : 3u; /* enviado / fallido */
     }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
-        msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_SEND_DONE, (const void *)(success ? 1u : 0u), 0u);
+        msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_SEND_DONE, PNULL, 0u);
     }
     /* Ofrecer la otra SIM solo si no quedan otros envios (last_send_* es del ultimo: con dos en viaje
      * se reenviaba el segundo en lugar del que fallo) y sin tapar otra pregunta abierta. */

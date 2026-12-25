@@ -479,7 +479,7 @@ static void thread_try_send(uint32 win_id, uint8 chosen_sim) {
         }
     }
 
-    if (sms_v2_dispatch_send(sim, rt->cur_raw_num, rt->scratch_w2, len, 0u)) {
+    if (sms_v2_dispatch_send(sim, rt->cur_raw_num, rt->scratch_w2, len)) {
         sms_v2_clear_draft(rt->cur_key);
         rt->pending_reply_len = 0u;
         push_reply_to_edit(rt);
@@ -511,14 +511,14 @@ static void create_thread_edit_ctrl(uint32 win_id) {
 
 /* Recarga el hilo sin mover lo que el usuario esta leyendo */
 static void reload_keep_position(SmsV2Runtime *rt, uint32 win_id, const SmsV2FontSizes *f) {
-    MMISMS_STATE_T *anchor = (rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count)
-                             ? rt->msgs[rt->msg_focus].node_ptr : PNULL;
+    uint32 anchor = (rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count)
+                    ? sms_v2_msg_id(&rt->msgs[rt->msg_focus]) : 0u;
     int32 off = 0;
     if (anchor) off = rt->thread_scroll_y - thread_msg_top(rt, rt->msg_focus, f);
     sms_v2_load_thread_anchor(rt->cur_key, rt->cur_raw_num, anchor);
     rt->msg_focus = -1;
     for (uint16 i = 0u; anchor && i < rt->msg_count; i++) {
-        if (rt->msgs[i].node_ptr == anchor) { rt->msg_focus = (int16)i; break; }
+        if (sms_v2_msg_id(&rt->msgs[i]) == anchor) { rt->msg_focus = (int16)i; break; }
     }
     if (rt->msg_focus < 0 && msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) sms_v2_set_edit_active(rt->edit_ctrl_handle, 1u);
     if (rt->msg_focus >= 0) {
@@ -542,7 +542,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             rt->last_active_win = win_id;
             rt->thread_text_handled = 0u;
             rt->edit_ctrl_handle = MMI_CTRL_HANDLE_NULL;
-            sms_v2_mark_thread_read(rt->cur_key);
+            rt->read_left = sms_v2_mark_thread_read(rt->cur_key);
             sms_v2_load_thread(rt->cur_key, rt->cur_raw_num);
 
             /* Load existing draft into composer */
@@ -611,7 +611,9 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_SMSV2_REFRESH:
         case MSG_SMSV2_CHAT_REFRESH:
             if (msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) {
-                sms_v2_mark_thread_read(rt->cur_key);
+                /* Tapada (llamada, bloqueo, otra pantalla): nadie lo vio, no marcarlo leido todavia */
+                if (msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) rt->read_left = sms_v2_mark_thread_read(rt->cur_key);
+                else rt->read_left = 1u;
                 reload_keep_position(rt, win_id, &f);
             }
             if (msg_id == MSG_FULL_PAINT) draw_thread_screen(win_id);
@@ -674,7 +676,7 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             return 1u;
 
         case MSG_SMSV2_SIM_PICKED:
-            thread_try_send(win_id, (uint8)(uint32)param);
+            thread_try_send(win_id, rt->sim_picked);
             return 1u;
 
         case MSG_KEYLONG_HASH:
@@ -696,6 +698,11 @@ static uint32 thread_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 
         case MSG_TIMER:
             if (param && *(const uint8 *)param == rt->thread_timer_id) {
+                if (rt->read_left && !rt->async_loading && rt->cnf_pend < 10u && msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) {
+                    rt->read_left = sms_v2_mark_thread_read(rt->cur_key);
+                    reload_keep_position(rt, win_id, &f); /* los nodos cambiaron de lugar */
+                    draw_thread_if_front(win_id);
+                }
                 if ((rt->cur_name_len > 14u || sdk_strlen(rt->cur_raw_num) > 14u) && !sms_v2_is_covered(win_id) &&
                     msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) {
                     const GUI_LCD_DEV_INFO dev = { 0u, 0u };

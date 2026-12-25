@@ -29,6 +29,15 @@ const char *host_db_num(int id);
 int    host_db_total(void);                          /* ids asignados hasta ahora */
 int    host_db_count_records(void);                 /* registros NV ME usados (multiparte = varios) */
 int    host_db_count_msgs(void);
+int    host_db_in_list(int id);                      /* 0 = ya no esta en la lista de Stock */
+int    host_db_sim(int id);
+int    host_db_failed(int id);
+const char *host_db_text(int id);
+int    host_list_faults(void);                       /* operaciones que romperian la lista de Stock */
+void   host_trabar(uint32 ms);
+uint32 host_box_calls(void);                         /* llamadas a GetOrderByBox */
+void   host_reiniciar(void);                          /* apagar y prender */
+int    host_cnf_max(void);                           /* confirmaciones encoladas a la vez (500 = reinicio) */
 void   host_db_set_box_order_newest_first(int yes);
 void   host_pb_add(const char *name_utf8, const char *num);
 void   host_incoming(const char *num, const char *utf8, uint8 sim); /* SMS entrante en vivo */
@@ -62,6 +71,7 @@ int    host_voice_has_audio(void);
 uint8  host_voice_available(void);
 uint8  host_voice_start(void);
 void   host_voice_tick(void);
+uint8  host_voice_status(void);
 uint8  host_voice_level(void);
 uint8  host_voice_stop(void);
 uint8  host_voice_poll(wchar *out, uint16 cap, uint16 *len_out);

@@ -777,6 +777,7 @@ def compile_payload():
         "sms_v2_hook_get_folder_nibble",
         "sms_v2_hook_bootread_me",
         "sms_v2_hook_send_cnf",
+        "sms_v2_hook_status_cnf",
         "sms_v2_hook_sms_ind",
         "sms_v2_hook_status_rep",
         "sms_v2_hook_enter_main",
@@ -892,7 +893,8 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
     )
     apply_patch(0x88b5bd32, "ldr", p_br2, "BootRead2 RTC+nibble")
 
-    # Signal Switch hooks (Send CNF / MT SMS Ind / Delivery Status Report)
+    # Signal Switch hooks (Status CNF / Send CNF / MT SMS Ind / Delivery Status Report)
+    apply_patch(0x885e8094, "bl", encode_thumb_branch(0x885e8094, syms["sms_v2_hook_status_cnf"], True), "MMISMS Status CNF")
     apply_patch(0x885e80a2, "bl", encode_thumb_branch(0x885e80a2, syms["sms_v2_hook_send_cnf"], True), "MMISMS Send CNF")
     apply_patch(0x885e80b2, "bl", encode_thumb_branch(0x885e80b2, syms["sms_v2_hook_sms_ind"], True), "MMISMS MT Ind")
     apply_patch(0x885e80c0, "bl", encode_thumb_branch(0x885e80c0, syms["sms_v2_hook_status_rep"], True), "MMISMS Status Rep")

@@ -182,6 +182,7 @@ static void red_falla(VdClient *c, uint32_t t, uint8_t motivo) {
     c->ultimo_err = motivo;
     if (motivo == VD_ERR_CLAVE) { if (c->claves_mal < 255u) c->claves_mal++; }
     else c->claves_mal = 0u;
+    if (motivo == VD_ERR_PERDIDO) { if (c->huecos < 255u) c->huecos++; }
     uint8_t n = c->cfg.n_endpoints;
     c->ep = (uint8_t)((c->ep + 1u) % n);
     if (c->fallas < 250u) c->fallas++;
@@ -196,6 +197,9 @@ static void red_falla(VdClient *c, uint32_t t, uint8_t motivo) {
     c->t_prox = t + espera;
     /* Todos los servidores rechazaron la clave dos veces: reintentar no lo va a arreglar */
     if (c->claves_mal >= 2u * n && c->estado != VD_GRABANDO) a_error(c, VD_ERR_CLAVE);
+    /* Ninguno tiene el principio del audio y aca ya no esta: insistir no puede salir bien. Avisar ya,
+     * aunque siga hablando: lo que diga tampoco serviria. */
+    if (c->huecos >= 2u * n) { cerrar_audio(c); a_error(c, VD_ERR_PERDIDO); }
 }
 
 static void sellar(VdClient *c, uint32_t n) { /* c->tx[2..2+n) en claro -> registro listo */
@@ -273,13 +277,15 @@ static uint8_t procesar(VdClient *c, const uint8_t *m, uint32_t n, uint32_t t) {
             if (n < 6u || c->red != R_INICIO) return 0u;
             uint32_t tiene = vd_rd32(m + 1);
             /* base: ya no tengo lo que a este servidor le falta. cab: dice tener de mas. */
-            if (tiene < c->base || tiene > c->cab) return 0u;
+            if (tiene < c->base) { c->motivo = VD_ERR_PERDIDO; return 0u; }
+            if (tiene > c->cab) return 0u;
             c->enviado = tiene;
             c->confirmado = tiene;
             c->fin_env = 0u;
             c->parte = 0u;
             c->texto_n = 0u; c->texto[0] = 0u;
             c->red = R_FLUJO;
+            c->huecos = 0u;
             c->fallas = 0u;
             c->claves_mal = 0u;
             c->t_avance = t;
@@ -489,7 +495,7 @@ uint8_t vd_start(VdClient *c) {
     c->muestras = 0u; c->crc = 0xFFFFFFFFu;
     c->cerrado = 0u; c->hay_medio = 0u; c->fin_env = 0u; c->got_pend = 0u; c->forzar = 0u;
     c->error = VD_ERR_NINGUNO; c->aviso = VD_ERR_NINGUNO; c->ultimo_err = VD_ERR_NINGUNO;
-    c->fallas = 0u; c->claves_mal = 0u; c->nivel = 0u; c->pico = 0;
+    c->fallas = 0u; c->claves_mal = 0u; c->huecos = 0u; c->nivel = 0u; c->pico = 0;
     c->texto_n = 0u; c->texto[0] = 0u;
     vd_adpcm_init(&c->enc);
     c->t_ini = t; c->t_mic = t; c->t_prox = t; c->t_avance = t; c->t_tx = t;
@@ -520,8 +526,13 @@ void vd_step(VdClient *c) {
 }
 
 void vd_stop(VdClient *c) {
-    if (c->estado != VD_GRABANDO) return;
-    mic_bombear(c, ahora(c)); /* lo ultimo que quedo en el microfono */
+    /* Todo lo que quedo en el microfono: si el telefono estuvo trabado pueden ser 2 s, y cada vuelta
+     * saca 256 ms. Con tope, porque mientras tanto sigue entrando audio. */
+    for (uint32_t i = 0u; i < 12u && c->estado == VD_GRABANDO; i++) {
+        uint32_t antes = c->cab;
+        mic_bombear(c, ahora(c));
+        if (c->cab == antes) break;
+    }
     if (c->estado == VD_GRABANDO) terminar_grabacion(c);
 }
 
@@ -534,6 +545,7 @@ uint8_t vd_retry(VdClient *c) {
         c->error = VD_ERR_NINGUNO;
     }
     if (c->estado != VD_ERROR) return 0u;
+    if (c->error == VD_ERR_PERDIDO) return 0u;
     if (c->error == VD_ERR_MIC && c->muestras == 0u && c->cfg.codec < VD_CODEC_ARCHIVO) return 0u;
     uint32_t t = ahora(c);
     if (c->error == VD_ERR_SIN_VOZ) c->forzar = 1u; /* insistir = transcribir igual, aunque parezca silencio */

@@ -18,7 +18,7 @@ static uint8 none_poll(wchar *out, uint16 cap, uint16 *len_out) {
     return VOICE_POLL_ERROR;
 }
 static const SmsV2VoiceBackend g_voice_none = {
-    "ninguno", none_u8, none_u8, none_void, none_u8, none_u8, none_poll, none_u8, none_u8, none_u8, none_void
+    "ninguno", none_u8, none_u8, none_void, none_u8, none_u8, none_u8, none_poll, none_u8, none_u8, none_u8, none_void
 };
 #endif
 
@@ -27,7 +27,7 @@ static const SmsV2VoiceBackend g_voice_none = {
  * El guion (texto, demora, errores) lo pone la prueba desde host_sdk.c. */
 #include "host_sdk.h"
 static const SmsV2VoiceBackend g_voice_sim = {
-    "simulado", host_voice_available, host_voice_start, host_voice_tick, host_voice_level, host_voice_stop,
+    "simulado", host_voice_available, host_voice_start, host_voice_tick, host_voice_status, host_voice_level, host_voice_stop,
     host_voice_poll, host_voice_progress, host_voice_last_error, host_voice_retry, host_voice_cancel
 };
 #endif
@@ -145,7 +145,8 @@ static void draw_voice_screen(void) {
     static const wchar w_back[]   = { 'A','t','r',0x00E1,'s',0 };
     static const wchar w_retry[]  = { 'R','e','i','n','t','e','n','t','a','r',0 };
     static const wchar w_again[]  = { 'R','e','p','e','t','i','r',0 };
-    char tb[24];
+    static const wchar w_force[]  = { 'I','n','s','i','s','t','i','r',0 };
+    char tb[24], tc[48];
 
     switch ((SmsV2VoiceState)rt->voice_state) {
         case VOICE_UNAVAILABLE:
@@ -187,6 +188,11 @@ static void draw_voice_screen(void) {
                 nokia_draw_progress(&dev, 40, 196, 199, 204, rt->voice_progress, 100u, S30_NOKIA_BLUE_565);
             }
             l1 = tb;
+            if (rt->voice_cut_ds) {
+                uint16 s = (uint16)(rt->voice_cut_ds / 10u);
+                sdk_sprintf(tc, "Se grab\xC3\xB3" " hasta %u:%02u: no entra m\xC3\xA1" "s", (unsigned)(s / 60u), (unsigned)(s % 60u));
+                l4 = tc;
+            }
             rsk = w_cancel;
             break;
         }
@@ -194,6 +200,11 @@ static void draw_voice_screen(void) {
             if (rt->voice_err == VOICE_ERR_NO_SPEECH) {
                 l1 = "No se escuch\xC3\xB3" " tu voz";
                 l2 = "Prob\xC3\xA1" " m\xC3\xA1" "s cerca del micr\xC3\xB3" "fono";
+                l3 = "Si hablaste, toc\xC3\xA1" " Insistir.";
+                lsk = w_force; csk = w_again;
+            } else if (rt->voice_err == VOICE_ERR_LOST) {
+                l1 = "Se perdi\xC3\xB3" " parte del audio";
+                l2 = "Hay que decirlo de nuevo";
                 csk = w_again;
             } else if (rt->voice_err == VOICE_ERR_MIC) {
                 l1 = "El micr\xC3\xB3" "fono est\xC3\xA1" " ocupado";
@@ -203,7 +214,7 @@ static void draw_voice_screen(void) {
                 l1 = "El servidor no te reconoce";
                 l2 = "Ped\xC3\xAD" " otro SMS de configuraci\xC3\xB3" "n";
                 l3 = "y activ\xC3\xA1" " el dictado de nuevo.";
-                csk = w_again;
+                lsk = w_again; csk = w_retry;
             } else if (rt->voice_err == VOICE_ERR_MEM) {
                 l1 = "No hay memoria libre";
                 l2 = "Apag\xC3\xA1" " y prend\xC3\xA9" " el tel\xC3\xA9" "fono";
@@ -260,6 +271,8 @@ static void voice_start_recording(SmsV2Runtime *rt, uint32 win_id) {
     rt->voice_elapsed_ds = 0u;
     rt->voice_level = 0u;
     rt->voice_retries = 0u;
+    rt->voice_wait_ds = 0u;
+    rt->voice_cut_ds = 0u;
     rt->voice_err = VOICE_ERR_NONE;
     if (!be->available()) { rt->voice_state = VOICE_UNAVAILABLE; return; }
     if (!be->start()) { voice_fail(rt, be->last_error() ? be->last_error() : (uint8)VOICE_ERR_MIC); return; }
@@ -299,7 +312,11 @@ static uint8 voice_on_tick(SmsV2Runtime *rt, uint32 win_id) {
     be->tick();
     if (rt->voice_state == VOICE_RECORDING) {
         rt->voice_level = be->level();
-        if (rt->voice_elapsed_ds >= SMSV2_VOICE_MAX_DS) voice_finish_recording(rt, win_id);
+        if (!(be->status() & VOICE_ST_GRABA)) {
+            /* Se cerro solo (memoria llena sin señal, falla del microfono): no seguir diciendo "Escuchando" */
+            rt->voice_cut_ds = rt->voice_elapsed_ds;
+            voice_finish_recording(rt, win_id);
+        } else if (rt->voice_elapsed_ds >= SMSV2_VOICE_MAX_DS) voice_finish_recording(rt, win_id);
         return 0u;
     }
     if (rt->voice_state != VOICE_TRANSCRIBING) {
@@ -313,15 +330,24 @@ static uint8 voice_on_tick(SmsV2Runtime *rt, uint32 win_id) {
         voice_fail(rt, VOICE_ERR_NO_SPEECH);
         return 0u;
     }
-    uint8 pr = be->progress();
-    if (pr != rt->voice_progress && pr != VOICE_PROGRESS_NO_NET) rt->voice_idle_ds = 0u;
-    else if (rt->voice_idle_ds < 0xFFF0u) rt->voice_idle_ds++;
+    uint8 pr = be->progress(), avanza = (uint8)(be->status() & VOICE_ST_AVANZA);
+    if (rt->voice_wait_ds < 0xFFF0u) rt->voice_wait_ds++;
+    /* Sin señal no es "sin avance": el audio esta guardado y sale cuando vuelva, como dice la pantalla.
+     * Un servidor lento que sigue contestando tampoco. */
+    if (pr != rt->voice_progress || avanza) rt->voice_idle_ds = 0u;
+    else if (rt->voice_idle_ds < 0xFFF0u && pr != VOICE_PROGRESS_NO_NET) rt->voice_idle_ds++;
     rt->voice_progress = pr;
     uint8 err = VOICE_ERR_NONE;
     if (res == VOICE_POLL_ERROR) err = be->last_error() ? be->last_error() : (uint8)VOICE_ERR_SERVER;
-    else if (rt->voice_idle_ds >= SMSV2_VOICE_IDLE_DS) err = (pr == VOICE_PROGRESS_NO_NET) ? VOICE_ERR_NET : VOICE_ERR_SERVER;
+    else if (rt->voice_idle_ds >= SMSV2_VOICE_IDLE_DS) err = VOICE_ERR_SERVER;
+    else if (rt->voice_wait_ds >= SMSV2_VOICE_NET_DS && pr == VOICE_PROGRESS_NO_NET) {
+        voice_fail(rt, VOICE_ERR_NET); /* 10 minutos: preguntar en vez de gastar bateria */
+        return 0u;
+    }
     if (err == VOICE_ERR_NONE) return 0u;
-    if ((err == VOICE_ERR_NET || err == VOICE_ERR_SERVER) && rt->voice_retries < SMSV2_VOICE_AUTO_RETRY) {
+    if (err == VOICE_ERR_NET && rt->voice_wait_ds < SMSV2_VOICE_NET_DS) {
+        if (voice_resend(rt, win_id)) { rt->voice_progress = VOICE_PROGRESS_NO_NET; return 0u; }
+    } else if (err == VOICE_ERR_SERVER && rt->voice_retries < SMSV2_VOICE_AUTO_RETRY) {
         rt->voice_retries++;
         if (voice_resend(rt, win_id)) return 0u; /* mismo audio, sin molestar */
     }
@@ -361,8 +387,9 @@ static uint32 voice_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 voice_finish_recording(rt, win_id);
             } else if (rt->voice_state == VOICE_ERROR) {
                 rt->voice_retries = 0u;
+                rt->voice_wait_ds = 0u;
                 if (rt->voice_err == VOICE_ERR_NO_SPEECH || rt->voice_err == VOICE_ERR_MIC ||
-                    rt->voice_err == VOICE_ERR_KEY || rt->voice_err == VOICE_ERR_MEM ||
+                    rt->voice_err == VOICE_ERR_LOST || rt->voice_err == VOICE_ERR_MEM ||
                     !voice_resend(rt, win_id)) {
                     voice_start_recording(rt, win_id);
                 }
@@ -377,8 +404,12 @@ static uint32 voice_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_NOTIFY_OK:
         case MSG_NOTIFY_OK_ALT:
             if (rt->voice_state == VOICE_ERROR) {
-                sms_v2_voice_backend()->cancel();
-                voice_start_recording(rt, win_id);
+                /* "No se escucho tu voz": la izquierda insiste con lo grabado; si no hay nada, graba */
+                rt->voice_wait_ds = 0u;
+                if (rt->voice_err != VOICE_ERR_NO_SPEECH || !voice_resend(rt, win_id)) {
+                    sms_v2_voice_backend()->cancel();
+                    voice_start_recording(rt, win_id);
+                }
                 draw_voice_screen();
             }
             return 1u;

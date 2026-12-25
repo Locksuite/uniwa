@@ -81,7 +81,7 @@
 #define SMSV2_MAX_MSG_CHARS   320u      /* Tope de escritura/envio (319 car. utiles) */
 #define SMSV2_BODY_CHARS      640u      /* Tope de lectura por mensaje (4 partes GSM-7) */
 #define SMSV2_WRAP_LINES      44u       /* renglones por burbuja (640 car. en fuente grande) */
-#define SMSV2_MAX_DRAFTS      12u
+#define SMSV2_MAX_DRAFTS      18u
 #define SMSV2_DRAFT_CHARS     SMSV2_MAX_MSG_CHARS /* un borrador nunca recorta lo escrito */
 #define SMSV2_NUM_MAX         32u
 #define SMSV2_KEY_MAX         24u
@@ -235,8 +235,15 @@ typedef enum {
     DLG_MEM_STATUS         = 7,
     DLG_TOAST              = 8,
     DLG_CLASS0_FLASH       = 9,
-    DLG_CONFIRM_VOICE_CFG  = 10
+    DLG_CONFIRM_VOICE_CFG  = 10,
+    DLG_BUSY               = 11  /* "Eliminando 120 de 900" */
 } SmsV2DlgKind;
+
+typedef enum {
+    JOB_NONE   = 0,
+    JOB_DELETE = 1,
+    JOB_READ   = 2
+} SmsV2JobKind;
 
 typedef enum {
     OPT_SRC_LIST = 1,
@@ -261,8 +268,9 @@ typedef struct {
     /* Per-ME record local RTC table (survives in RAM + backed up in NV[0xC380+id]+0xc8..0xcf) */
     SmsV2RtcEntry rtc_me[MMISMS_MAX_ME_NUM_V2];
 
-    /* Draft cache (in-RAM + native draft/SFS sync) */
+    /* Borradores: copia en RAM; cada uno tiene su item NV (sms_v2_rtc_draft.c) */
     SmsV2Draft drafts[SMSV2_MAX_DRAFTS];
+    uint8  drafts_loaded;
 
     /* Conversation List State (Pantalla 1) - datos en SmsV2Store (heap) */
     SmsV2Store         *store;
@@ -299,6 +307,7 @@ typedef struct {
     uint8  marquee_tick;
     uint16 marquee_off_px;
     uint8  thread_timer_id;
+    uint8  read_left;           /* 1 = quedan no leidos por marcar en el hilo abierto */
     uint8  thread_text_handled; /* 1 = al cerrar el hilo no volver a guardar el borrador */
     uint8  hash_down;           /* '#' recien pulsado: KEYLONG debe deshacer el cambio de modo */
     uint8  mode_before_hash;
@@ -346,6 +355,24 @@ typedef struct {
     wchar  last_send_body[SMSV2_MAX_MSG_CHARS];
     uint16 last_send_len;
     uint32 last_send_time;   /* si la confirmacion no llega en 5 min, dejar de esperarla */
+    uint8  sim_picked;       /* SIM elegida en el dialogo (PostMsg no puede llevar un numero suelto) */
+    uint8  retry_valid;      /* 1 = el envio en curso reintenta el fallido retry_rec: si sale, se borra */
+    uint16 retry_rec;
+    uint32 retry_time;
+    uint16 fail_rec;         /* ultimo registro fallido que creo un envio nuestro (0xFFFF = ninguno) */
+    uint32 fail_time;
+
+    /* Borrar o marcar cientos de mensajes: de a tandas, contando las confirmaciones de Stock */
+    uint8  job_kind;         /* SmsV2JobKind */
+    uint8  job_timer_id;
+    uint8  job_quiet;        /* pasos seguidos sin que baje cnf_pend */
+    uint8  keep_n;
+    uint16 cnf_pend;         /* cambios pedidos a Stock y todavia sin confirmar */
+    uint16 job_nkeys;
+    uint16 job_total;
+    uint16 job_done;
+    char (*job_keys)[SMSV2_KEY_MAX]; /* conversaciones del trabajo (heap) */
+    uint16 keep_rec[16];     /* llegaron con la pregunta de borrar ya abierta: no se borran */
 
     /* Async ReadByOrder state & shared heap scratch buffers (avoid task stack bloat!) */
     uint8  async_loading;
@@ -366,6 +393,8 @@ typedef struct {
     uint8  voice_level;     /* 0..7 vumetro */
     uint8  voice_retries;   /* reintentos automaticos ya hechos con el mismo audio */
     uint16 voice_idle_ds;   /* decimas sin avance mientras transcribe */
+    uint16 voice_wait_ds;   /* decimas desde que termino de hablar */
+    uint16 voice_cut_ds;    /* != 0: la grabacion se corto sola a esta altura */
     uint8  voice_progress;
     uint8  voice_cfg;       /* 0 = sin leer, 1 = sin configurar, 2 = lista */
     uint8  voice_red_err;   /* ultimo error del backend de red */
@@ -419,8 +448,7 @@ void   sms_v2_on_boot_read_record(uint16 rec_id, MMISMS_STATE_T *st);
 SmsV2Draft *sms_v2_find_draft(const char *key);
 void   sms_v2_save_draft(const char *key, const char *raw_num, const wchar *text, uint16 len);
 void   sms_v2_clear_draft(const char *key);
-void   sms_v2_sync_drafts_to_sfs(void);
-void   sms_v2_load_drafts_from_sfs(void);
+void   sms_v2_drafts_load(void);
 uint8  sms_v2_is_orphan_key(const char *key);
 void   sms_v2_new_orphan_key(char *key_out);  /* primer lugar libre (o el mas viejo) */
 void   sms_v2_compose_draft_key(const SmsV2Runtime *rt, char *key_out);
@@ -437,11 +465,13 @@ void   sms_v2_normalize_gsm_reduced(wchar *text, uint16 len);
 
 void   sms_v2_rebuild_threads(void);
 void   sms_v2_load_thread(const char *key, const char *raw_num);
-void   sms_v2_load_thread_anchor(const char *key, const char *raw_num, const MMISMS_STATE_T *anchor);
+uint32 sms_v2_msg_id(const SmsV2Msg *m);
+void   sms_v2_load_thread_anchor(const char *key, const char *raw_num, uint32 anchor);
 int16  sms_v2_thread_page(int8 dir);
 void   sms_v2_thread_resolve(SmsV2ThreadSummary *t);
 SmsV2Store *sms_v2_store(void);
-void   sms_v2_mark_thread_read(const char *key);
+uint8  sms_v2_mark_thread_read(const char *key); /* 1 = eran muchos y quedan: volver a llamar mas tarde */
+void   sms_v2_read_all(const char *key);
 void   sms_v2_mark_thread_unread(const char *key);
 void   sms_v2_delete_thread(const char *key);
 void   sms_v2_delete_selected_threads(void);
@@ -458,7 +488,11 @@ void   sms_v2_voice_rest_move(SmsV2Runtime *rt, const char *from, const char *to
 uint16 sms_v2_voice_take(SmsV2Runtime *rt, wchar *dst, uint16 dst_len, const char *key);
 uint16 sms_v2_append_text(wchar *dst, uint16 dst_len, uint16 cap, const wchar *src, uint16 src_len, uint8 add_space);
 uint8  sms_v2_needs_space(const wchar *dst, uint16 dst_len, const wchar *src, uint16 src_len);
-uint8  sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, uint16 len, uint8 is_resend);
+uint8  sms_v2_dispatch_send(uint8 sim, const char *raw_num, const wchar *text, uint16 len);
+void   sms_v2_retry_of(uint16 rec_id, uint32 time); /* llamar antes de reintentar un fallido */
+void   sms_v2_on_status_cnf(void);
+uint8  sms_v2_job_step(void);   /* una tanda; devuelve 1 si queda trabajo */
+void   sms_v2_job_end(void);
 void   sms_v2_on_send_cnf(uint32 success, uint32 sim);
 void   sms_v2_on_status_report(const void *param);
 
@@ -510,6 +544,7 @@ void sms_v2_open_compose(const char *preset_num, const wchar *preset_body, uint1
 void sms_v2_open_orphan_draft(const char *orphan_key);
 void sms_v2_open_options(SmsV2OptSrc src);
 void sms_v2_open_settings(uint8 sub_sim);
+void sms_v2_open_busy(void);   /* si quedo un trabajo de borrar/marcar, mostrar el avance */
 void sms_v2_open_dialog(SmsV2DlgKind kind, const wchar *title, const wchar *text, uint16 p16, uint32 p32);
 void sms_v2_pb_callback(uint32 pb_handle);
 

@@ -326,6 +326,7 @@ static void scenario_compose_and_delete(void) {
     while (rt->list_sel < ps) host_key(MSG_KEYDOWN_DOWN);
     while (rt->list_sel > ps) host_key(MSG_KEYDOWN_UP);
     sms_v2_delete_thread("SUBE");
+    while (sms_v2_job_step()) host_pump();
     host_key(MSG_SMSV2_REFRESH);
     CHECK(rt->list_count == before - 1 && find_list_pos("SUBE") < 0, "conversacion SUBE borrada (%u -> %u)", before, rt->list_count);
     CHECK(host_db_count_records() == recs_before - 20, "se liberan los 20 registros de SUBE (%d -> %d)", recs_before, host_db_count_records());
@@ -335,6 +336,7 @@ static void scenario_many_threads(void) {
     printf("\n[10] Mas de %u conversaciones\n", SMSV2_MAX_THREADS);
     SmsV2Runtime *rt = sms_v2_rt();
     sms_v2_delete_thread("1166667777"); /* Laura: libera lugar para 80 numeros nuevos */
+    while (sms_v2_job_step()) host_pump(); /* en el telefono lo hace el dialogo de avance */
     host_key(MSG_SMSV2_REFRESH);
     uint16 distinct_before = (uint16)(rt->thread_count + rt->threads_dropped);
     CHECK(1500 - host_db_count_records() >= 80, "hay lugar para 80 SMS nuevos (%d libres)", 1500 - host_db_count_records());
@@ -386,6 +388,7 @@ int main(int argc, char **argv) {
     CHECK(hs->heap_bad_free == 0, "sin SCI_FREE invalidos");
     CHECK(hs->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "sin fugas: vivo %u B = runtime + store", hs->heap_live);
     CHECK(hs->calls_unsimulated == 0, "ninguna API Stock inesperada (%u)", hs->calls_unsimulated);
+    CHECK(host_list_faults() == 0 && host_cnf_max() < 400, "la lista de Stock queda sana y su cola no se llena (%d, %d)", host_list_faults(), host_cnf_max());
     CHECK(host_statusbar_violations() == 0, "nunca se escribio en la barra de estado (y < 18)");
     (void)rt;
     printf("\nRESULTADO: %d pruebas OK, %d fallas\n", g_pass, g_fail);

@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "host_dictado.h"
+#include "voz/vd_client.h"
 
 static int g_bad;
 static double g_factor = 20;
@@ -17,7 +18,8 @@ static int16 *g_pcm; static uint32 g_pcm_n;
 #define RT() sms_v2_rt()
 #define ANA "1155550001"
 
-static void ir(uint32 ms) { for (uint32 i = 0; i < ms; i += 100) { host_tick(100); usleep((useconds_t)(100000.0 / g_factor)); } }
+/* sin red no hay a quien esperar: pasa rapido */
+static void ir(uint32 ms) { for (uint32 i = 0; i < ms; i += 100) { host_tick(100); usleep(g_hd.sin_red ? 200 : (useconds_t)(100000.0 / g_factor)); } }
 static void shot(const char *n) { if (!*g_out) return; char p[300]; host_refresh_statusbar(); snprintf(p, sizeof(p), "%s/%s.png", g_out, n); host_save_png(p); }
 static const char *caja(void) {
     static char u[8000]; int p = 0; SmsV2Runtime *rt = RT();
@@ -93,7 +95,9 @@ static void p_sin_senal(void) { /* 100 s sin red con el audio guardado; vuelve y
     CHECK(esperar(40000), "sale cuando vuelve"); texto_bien();
 }
 static void p_error_y_reintento(void) {
-    configurar(); g_hd.sin_red = 1; abrir(ANA); hablar(3000); KD(WEB); ir(200000);
+    configurar(); g_hd.sin_red = 1; abrir(ANA); hablar(3000); KD(WEB); ir(590000);
+    CHECK(RT()->voice_state == VOICE_TRANSCRIBING && RT()->voice_progress == VOICE_PROGRESS_NO_NET && !g_hd.luz_fija, "sigue esperando, con la pantalla libre de apagarse (%u/%u)", RT()->voice_state, RT()->voice_progress);
+    ir(80000);
     CHECK(RT()->voice_state == VOICE_ERROR && RT()->voice_err == VOICE_ERR_NET, "al final avisa (%u/%u)", RT()->voice_state, RT()->voice_err); shot("d8_error");
     g_hd.sin_red = 0; ir(60000); KD(WEB); CHECK(esperar(40000), "Reintentar manda el mismo audio (error %u)", RT()->voice_err); texto_bien();
 }
@@ -119,7 +123,7 @@ static void p_microfono(void) {
     configurar(); abrir(ANA);
     g_hd.mic_ocupado = 1; KD(WEB); CHECK(RT()->voice_state == VOICE_ERROR && RT()->voice_err == VOICE_ERR_MIC, "ocupado"); KD(CANCEL); limpio(); g_hd.mic_ocupado = 0;
     g_hd.mic_sin_play = 1; KD(WEB); CHECK(RT()->voice_state == VOICE_ERROR && RT()->voice_err == VOICE_ERR_MIC, "no arranca"); KD(CANCEL); limpio(); g_hd.mic_sin_play = 0;
-    g_hd.mic_mudo = 1; KD(WEB); ir(4000); KD(WEB); ir(300); CHECK(RT()->voice_state == VOICE_ERROR && RT()->voice_err == VOICE_ERR_MIC, "no entrega audio (%u/%u)", RT()->voice_state, RT()->voice_err); KD(CANCEL); limpio(); g_hd.mic_mudo = 0;
+    g_hd.mic_mudo = 1; KD(WEB); ir(4000); CHECK(RT()->voice_state == VOICE_ERROR && RT()->voice_err == VOICE_ERR_MIC, "no entrega audio (%u/%u)", RT()->voice_state, RT()->voice_err); KD(CANCEL); limpio(); g_hd.mic_mudo = 0;
     hablar(2500); KD(WEB); CHECK(esperar(20000), "despues anda"); texto_bien();
 }
 static void p_memoria(void) {
@@ -136,6 +140,33 @@ static void p_memoria(void) {
 }
 static void p_clave_mala(void) { configurar(); abrir(ANA); hablar(2000); KD(WEB); CHECK(!esperar(90000) && RT()->voice_err == VOICE_ERR_KEY, "avisa que la clave no sirve (%u)", RT()->voice_err); shot("d10_clave"); }
 static void p_sin_voz(void) { g_hd.pcm_n = 0; configurar(); abrir(ANA); hablar(2500); KD(WEB); CHECK(!esperar(20000) && RT()->voice_err == VOICE_ERR_NO_SPEECH, "no se escucho (%u)", RT()->voice_err); }
+/* El servidor tarda en resolver: antes congelaba las teclas 10 s y se perdia lo que se decia */
+static void p_dns_lento(void) {
+    g_hd.dns_falta = 70; configurar(); abrir(ANA); uint32 a = host_ms(); hablar(5000);
+    CHECK(host_ms() - a < 5200, "las teclas no se traban"); CHECK(RT()->voice_state == VOICE_RECORDING && g_hd.luz_fija, "sigue grabando con la luz prendida");
+    KD(WEB); VdClient *c = RT()->voice_red; CHECK(c->muestras == g_hd.bloques * 160u, "no se perdio voz: %u de %u", c->muestras, g_hd.bloques * 160u);
+    CHECK(esperar(40000), "termino"); texto_bien();
+}
+/* El telefono se traba 1,8 s justo antes de "Listo": el final tambien va */
+static void p_traba(void) {
+    configurar(); abrir(ANA); hablar(2000); host_trabar(1800); KD(WEB);
+    VdClient *c = RT()->voice_red; CHECK(c->muestras == g_hd.bloques * 160u, "se perdieron %d muestras del final", (int)(g_hd.bloques * 160u - c->muestras));
+    CHECK(esperar(20000), "termino"); texto_bien();
+}
+/* Poca memoria y sin red: a los 12 s no entra mas. No puede seguir diciendo "Escuchando" */
+static void p_lleno(void) {
+    configurar(); abrir(ANA);
+    host_heap_limit(host_stats()->heap_live + 560u * 1024u);
+    g_hd.sin_red = 1; hablar(25000);
+    CHECK(RT()->voice_state == VOICE_TRANSCRIBING && RT()->voice_cut_ds > 100 && !g_hd.grabadores_abiertos, "se corto a los %u y lo dice (estado %u)", RT()->voice_cut_ds, RT()->voice_state); shot("d12_cortado");
+    ir(5000); shot("d12_cortado"); g_hd.sin_red = 0; CHECK(esperar(60000), "y escribe lo que entro"); texto_bien();
+}
+static void p_insistir(void) { /* "No se escucho tu voz" ya no tira el audio */
+    static int16 suave[48000]; for (int i = 0; i < 48000; i++) suave[i] = (int16)((i * 7919) % 31 - 15);
+    g_hd.pcm = suave; g_hd.pcm_n = 48000; configurar(); abrir(ANA); hablar(2500); KD(WEB);
+    CHECK(!esperar(20000) && RT()->voice_err == VOICE_ERR_NO_SPEECH, "no se escucho (%u)", RT()->voice_err); shot("d13_insistir");
+    int b = g_hd.bloques; KD(OK); CHECK(esperar(20000) && g_hd.bloques == b, "Insistir transcribe lo grabado, sin hablar de nuevo"); texto_bien();
+}
 static void p_bloqueante(void) { g_hd.socket_bloqueante = 1; configurar(); abrir(ANA); hablar(2000); KD(WEB); ir(20000); CHECK(!g_hd.conexiones, "nunca llama a connect en un socket bloqueante"); KD(CANCEL); }
 static void p_config_mala(void) {
     char t[200]; snprintf(t, sizeof(t), "%s", g_sms); t[12] = (t[12] == '9') ? '8' : '9';
@@ -175,7 +206,7 @@ static const struct { const char *n; void (*f)(void); } k_p[] = {
     { "normal", p_normal }, { "largo", p_largo }, { "red_lenta", p_red_lenta }, { "en_el_acto", p_en_el_acto }, { "otra_sim", p_otra_sim },
     { "corte", p_corte }, { "sin_senal", p_sin_senal }, { "error_y_reintento", p_error_y_reintento }, { "datos_apagados", p_datos_apagados },
     { "pdp_mudo", p_pdp_mudo }, { "cancelar", p_cancelar }, { "llamada", p_llamada }, { "microfono", p_microfono }, { "memoria", p_memoria },
-    { "clave_mala", p_clave_mala }, { "sin_voz", p_sin_voz }, { "bloqueante", p_bloqueante }, { "config_mala", p_config_mala }, { "azar", p_azar },
+    { "clave_mala", p_clave_mala }, { "sin_voz", p_sin_voz }, { "bloqueante", p_bloqueante }, { "dns_lento", p_dns_lento }, { "traba", p_traba }, { "lleno", p_lleno }, { "insistir", p_insistir }, { "config_mala", p_config_mala }, { "azar", p_azar },
 };
 
 int main(int argc, char **argv) {

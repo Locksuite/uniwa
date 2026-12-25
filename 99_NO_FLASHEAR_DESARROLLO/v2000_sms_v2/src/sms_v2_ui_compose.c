@@ -352,7 +352,7 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                     case 1:
                         if (pos >= 0) {
                             /* Lo que decia el renglon, aunque haya entrado un SMS con el menu abierto */
-                            if (rt->opt_unread) sms_v2_mark_thread_read(rt->opt_key);
+                            if (rt->opt_unread) { sms_v2_read_all(rt->opt_key); sms_v2_open_busy(); }
                             else sms_v2_mark_thread_unread(rt->opt_key);
                             msdk_mmk_post_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL, 0u);
                         } else toast_pick_thread();
@@ -442,7 +442,8 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
                         if (m->body_len >= SMSV2_MAX_MSG_CHARS) { toast_too_long(); break; }
                         uint8 sim = m->dual_sys & 1u;
                         if (!sdk_IsSimOk(sim)) sim ^= 1u; /* esa SIM ya no esta: usar la otra */
-                        if (m->raw_num[0] && sms_v2_dispatch_send(sim, m->raw_num, m->body, m->body_len, 1u)) {
+                        if (m->node_ptr) sms_v2_retry_of(m->record_id, m->node_ptr->time);
+                        if (m->raw_num[0] && sms_v2_dispatch_send(sim, m->raw_num, m->body, m->body_len)) {
                             rt->msg_focus = -1;
                             msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL, 0u);
                         } else {
@@ -661,7 +662,7 @@ void sms_v2_close_compose_keep_text(void) {
 
 /* Envia lo escrito y abre el hilo. El borrador que se estaba editando (y solo ese) se borra. */
 static void compose_send(SmsV2Runtime *rt, uint32 win_id, uint8 sim) {
-    if (!sms_v2_dispatch_send(sim, rt->cmp_to_num, rt->cmp_body, rt->cmp_body_len, 0u)) {
+    if (!sms_v2_dispatch_send(sim, rt->cmp_to_num, rt->cmp_body, rt->cmp_body_len)) {
         sms_v2_toast_send_failed(rt->cmp_to_num);
         return;
     }
@@ -924,7 +925,7 @@ static uint32 compose_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
             return 1u;
         case MSG_SMSV2_SIM_PICKED: {
             sync_compose_body_from_ctrl(rt);
-            if (rt->cmp_to_num[0] && rt->cmp_body_len > 0u) compose_send(rt, win_id, (uint8)(uint32)param);
+            if (rt->cmp_to_num[0] && rt->cmp_body_len > 0u) compose_send(rt, win_id, rt->sim_picked);
             return 1u;
         }
         case MSG_KEYDOWN_OK:
@@ -1300,13 +1301,34 @@ static void draw_dialog_screen(uint32 win_id) {
         nokia_draw_softkeys(&dev, PNULL, w_ok, one_btn ? PNULL : w_no, &f);
     } else {
         uint16 blen = nokia_wstr_len(rt->dlg_text);
-        nokia_draw_dialog(&dev, rt->dlg_title, tlen, rt->dlg_text, blen, PNULL, w_ok, one_btn ? PNULL : w_no, &f);
+        static const wchar w_stop[] = { 'D','e','t','e','n','e','r',0 };
+        if (rt->dlg_kind == DLG_BUSY) nokia_draw_dialog(&dev, rt->dlg_title, tlen, rt->dlg_text, blen, PNULL, PNULL, w_stop, &f);
+        else nokia_draw_dialog(&dev, rt->dlg_title, tlen, rt->dlg_text, blen, PNULL, w_ok, one_btn ? PNULL : w_no, &f);
     }
     nokia_flush_lcd();
 }
 
+static void busy_text(SmsV2Runtime *rt) {
+    char a[48];
+    if (rt->job_total > 0u) sdk_sprintf(a, "%u de %u", (unsigned)rt->job_done, (unsigned)rt->job_total);
+    else sdk_sprintf(a, "%u listos", (unsigned)rt->job_done);
+    (void)sms_v2_ascii_to_wstr(a, rt->dlg_text, 48u);
+}
+
+/* Avance de un borrado (o marcado) largo. Si no quedo trabajo no hace nada. */
+void sms_v2_open_busy(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || rt->job_kind == JOB_NONE) return;
+    static const wchar t_del[]  = { 'E','l','i','m','i','n','a','n','d','o',0 };
+    static const wchar t_read[] = { 'M','a','r','c','a','n','d','o',0 };
+    sms_v2_open_dialog(DLG_BUSY, (rt->job_kind == JOB_DELETE) ? t_del : t_read, PNULL, 0u, 0u);
+    busy_text(rt);
+    if (!msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG)) { sms_v2_job_end(); return; }
+    rt->job_timer_id = msdk_mmk_start_win_timer(WIN_ID_SMSV2_DIALOG, 100u, 1u, __FILE__, __LINE__);
+    draw_dialog_screen(WIN_SMSV2_DIALOG);
+}
+
 static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
-    (void)param;
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return 0u;
     switch (msg_id) {
@@ -1332,6 +1354,7 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_NOTIFY_OK_ALT:
         case MSG_NOTIFY_MIDSK: {
             SmsV2DlgKind kind = rt->dlg_kind;
+            if (kind == DLG_BUSY) return 1u; /* solo se detiene con la tecla derecha */
             uint16 p16 = rt->dlg_param_u16;
             uint32 p32 = rt->dlg_param_u32;
             uint8 dsel = rt->dlg_sel;
@@ -1360,7 +1383,8 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             } else if (kind == DLG_CONFIRM_DEL_MSG) {
                 msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL, 0u);
             } else if (kind == DLG_SIM_PICKER && p32) {
-                msdk_mmk_post_win_msg(MMI_WIN_ID(p32), MSG_SMSV2_SIM_PICKED, (const void *)(uint32)dsel, 0u);
+                rt->sim_picked = dsel; /* PostMsg copia lo que apunta el parametro: un numero suelto llega roto */
+                msdk_mmk_post_win_msg(MMI_WIN_ID(p32), MSG_SMSV2_SIM_PICKED, PNULL, 0u);
             } else if (kind == DLG_CONFIRM_VOICE_CFG) {
                 /* El mensaje que se confirmo, aunque la lista se haya movido */
                 for (uint16 i = 0u; i < rt->msg_count; i++) {
@@ -1370,13 +1394,34 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                     break;
                 }
             } else if (kind == DLG_SEND_RETRY_SIM) {
-                sms_v2_dispatch_send((uint8)p16, rt->last_send_num, rt->last_send_body, rt->last_send_len, 1u);
+                if (rt->fail_rec != 0xFFFFu) sms_v2_retry_of(rt->fail_rec, rt->fail_time);
+                if (!sms_v2_dispatch_send((uint8)p16, rt->last_send_num, rt->last_send_body, rt->last_send_len)) {
+                    sms_v2_toast_send_failed(rt->last_send_num);
+                }
                 if (msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
                     msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL, 0u);
                 }
             }
+            if (kind == DLG_CONFIRM_DEL_THREAD || kind == DLG_CONFIRM_DEL_MULTI) sms_v2_open_busy();
             return 1u;
         }
+        case MSG_TIMER:
+            if (rt->dlg_kind != DLG_BUSY || !param || *(const uint8 *)param != rt->job_timer_id) break;
+            if (!sms_v2_job_step()) {
+                msdk_mmk_close_win(MMI_WIN_ID(win_id));
+                return 1u;
+            }
+            busy_text(rt);
+            if (msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) draw_dialog_screen(win_id);
+            return 1u;
+        case MSG_CLOSE_WINDOW:
+            if (rt->dlg_kind != DLG_BUSY) break;
+            if (rt->job_timer_id) msdk_mmk_stop_timer(rt->job_timer_id);
+            rt->job_timer_id = 0u;
+            rt->dlg_kind = DLG_TOAST;
+            sms_v2_job_end(); /* "Detener", o lo cerro otra pantalla: lo que falta queda como estaba */
+            if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST)) msdk_mmk_post_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL, 0u);
+            return 1u;
         default: break;
     }
     return 0u;
@@ -1385,6 +1430,9 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 void sms_v2_open_dialog(SmsV2DlgKind kind, const wchar *title, const wchar *text, uint16 p16, uint32 p32) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
+    /* Cerrar la que hubiera antes de pisar sus datos: si era DLG_BUSY, termina su trabajo */
+    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG)) msdk_mmk_close_win(WIN_ID_SMSV2_DIALOG);
+    if (kind == DLG_CONFIRM_DEL_THREAD || kind == DLG_CONFIRM_DEL_MULTI) rt->keep_n = 0u;
     rt->dlg_kind      = kind;
     rt->dlg_sel       = 0u;
     rt->dlg_param_u16 = p16;
@@ -1418,7 +1466,6 @@ void sms_v2_open_dialog(SmsV2DlgKind kind, const wchar *title, const wchar *text
         while (text[i] && i + 1u < 256u) { rt->dlg_text[i] = text[i]; i++; }
         rt->dlg_text[i] = 0u;
     }
-    if (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG)) msdk_mmk_close_win(WIN_ID_SMSV2_DIALOG);
     static const uint32 dlg_tab[] = {
         WIN_TAG_FUNC, (uint32)dialog_win_proc,
         WIN_TAG_ID,   WIN_SMSV2_DIALOG,

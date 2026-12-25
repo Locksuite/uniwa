@@ -152,9 +152,12 @@ static uint32 find_newest_unread(char *key_out, char *raw_out, uint32 *distinct_
     sdk_SCI_MEMCLR(best_k, sizeof(best_k));
     sdk_SCI_MEMCLR(best_raw, sizeof(best_raw));
 
+    MMISMS_STATE_T *st = PNULL;
     for (uint16 i = 0u; i < cnt; i++) {
-        MMISMS_STATE_T *st = sdk_GetOrderByBox(1u, i);
-        if (!st || ((uint32)st >> 28) != 8u || STATE_BOX(st->flag) != 0u) continue;
+        /* seguir la lista: GetOrderByBox cuenta desde el principio cada vez */
+        st = (st && ((uint32)st->next_ptr >> 28) == 8u) ? st->next_ptr : sdk_GetOrderByBox(1u, i);
+        if (!st || ((uint32)st >> 28) != 8u) break;
+        if (STATE_BOX(st->flag) != 0u) continue;
         char raw[SMSV2_NUM_MAX], k[SMSV2_KEY_MAX];
         /* Antes se salteaban los remitentes alfanumericos (GetAddrByOrder devuelve 0 para ellos) y
          * "Leer" abria la conversacion equivocada. */
@@ -396,11 +399,29 @@ uint32 sms_v2_hook_bootread_me(uint16 rec_id, uint32 *time_ptr) {
 /* --- Hook 5: Signal Switch Wrappers (Send CNF / Incoming MT / Status Report) --- */
 void sms_v2_hook_send_cnf(const uint8 *sig) {
     typedef void (*FnStockSendCnf)(const void *);
+    typedef uint8 *(*FnCurOp)(uint32 tipo);
+    typedef uint32 (*FnHasNext)(const void *);
+    uint32 cause = 1u, sim = 0u, sigue = 0u;
+    if (sig) {
+        cause = *(const uint32 *)(sig + 0x10u);
+        sim   = *(const uint32 *)(sig + 0x18u);
+        if (cause == 0u) {
+            /* Un SMS largo se confirma parte por parte. Mirar ANTES de Stock (que ya manda la que sigue)
+             * si falta alguna, con su misma pregunta: 0x88b40962 usa esta para decidir. */
+            uint8 *op = ((FnCurOp)0x88b3f6f9u)(3u);
+            if (op && ((FnHasNext)0x88b3f769u)(op + 0x1cu)) sigue = 1u;
+        }
+    }
     ((FnStockSendCnf)0x88b40f37u)(sig);
-    if (!sig) return;
-    uint32 cause = *(const uint32 *)(sig + 0x10u);
-    uint32 sim   = *(const uint32 *)(sig + 0x18u);
+    if (!sig || sigue) return;
     sms_v2_on_send_cnf((cause == 0u) ? 1u : 0u, sim);
+}
+
+/* Confirmacion de un cambio de estado o borrado: es el reloj de los trabajos largos */
+void sms_v2_hook_status_cnf(const void *sig) {
+    typedef void (*FnStockStatusCnf)(const void *);
+    ((FnStockStatusCnf)0x880b6341u)(sig);
+    sms_v2_on_status_cnf();
 }
 
 #define MMISMS_UNREAD_HEAD_PTR (*(MMISMS_STATE_T * volatile *)(MMISMS_ORDER_LIST_ADDR + 0xC4u))

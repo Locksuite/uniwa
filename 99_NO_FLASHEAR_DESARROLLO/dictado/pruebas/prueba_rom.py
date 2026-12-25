@@ -43,7 +43,7 @@ def compilar(c: list[str]) -> Path:
     src = ["src/nokia_ui.c", *(f"src/{p.name}" for p in sorted((ROM / "src").glob("sms_v2_*.c"))),
            *(f"src/voz/{p.name}" for p in sorted((ROM / "src/voz").glob("*.c"))),
            "host_sim/host_sdk.c", "host_sim/gen/host_sdk_stubs.c", "host_sim/host_dictado.c", "host_sim/sim_dictado.c"]
-    cf = ["-O1", "-g", "-DV2000_HOST_SIM", "-DSMSV2_VOICE_BACKEND=3", "-Iinclude", "-Ihost_sim", "-Ihost_sim/gen", "-Wall", "-Wextra",
+    cf = ["-O1", "-g", "-DV2000_HOST_SIM", "-DSMSV2_VOICE_BACKEND=3", "-Iinclude", "-Isrc", "-Ihost_sim", "-Ihost_sim/gen", "-Wall", "-Wextra",
           "-Wno-unused-parameter", "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast", "-fno-strict-aliasing"]
     d = comun.carpeta()
 
@@ -93,13 +93,13 @@ class Rom(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(malos, "\n" + "\n".join(malos))
 
     async def test_de_punta_a_punta(self):
-        await self.grupo("normal", dict(prueba="normal", dire="127.0.0.1"), "en_el_acto", "red_lenta", "otra_sim", "llamada")
+        await self.grupo("normal", dict(prueba="normal", dire="127.0.0.1"), "en_el_acto", "red_lenta", "otra_sim", "llamada", "traba", "insistir")
 
     async def test_dos_minutos(self):
         await self.grupo("largo", texto=LARGO)
 
     async def test_la_red_falla(self):
-        await self.grupo("corte", "sin_senal", "error_y_reintento", "datos_apagados", "pdp_mudo", "bloqueante")
+        await self.grupo("corte", "sin_senal", "error_y_reintento", "datos_apagados", "pdp_mudo", "bloqueante", "dns_lento", "lleno")
 
     async def test_el_telefono_falla(self):
         await self.grupo("cancelar", "microfono", "memoria", "config_mala", "sin_voz", dict(prueba="clave_mala", secreto=bytes(16)))

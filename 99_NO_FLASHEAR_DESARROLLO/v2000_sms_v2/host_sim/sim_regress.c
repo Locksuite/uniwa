@@ -305,7 +305,11 @@ static void t_retry_number(void) {
     KD(UP);
     SmsV2Runtime *rt = RT();
     SmsV2Msg before = rt->msgs[rt->msg_focus];
-    sms_v2_dispatch_send(0, rt->msgs[rt->msg_focus].raw_num, rt->msgs[rt->msg_focus].body, rt->msgs[rt->msg_focus].body_len, 1);
+    sms_v2_dispatch_send(0, rt->msgs[rt->msg_focus].raw_num, rt->msgs[rt->msg_focus].body, rt->msgs[rt->msg_focus].body_len
+#ifdef CODIGO_ANTERIOR
+                         , 1
+#endif
+                         );
     const SmsV2Msg *m = &rt->msgs[rt->msg_count - 1];
     CHECK(!strcmp(m->raw_num, before.raw_num), "la burbuja nueva dice '%s' (esperado '%s')", m->raw_num, before.raw_num);
 }
@@ -654,14 +658,24 @@ static void t_v_auto_retry(void) {
     CHECK(host_voice_starts() == 1 && host_voice_retries() == 2, "sin volver a grabar (%d grabaciones, %d reintentos)", host_voice_starts(), host_voice_retries());
 }
 static void t_v_manual_retry(void) {
-    host_voice_script("Volvio la red", 3, VOICE_ERR_NET, 3);
+    host_voice_script("Volvio el servidor", 3, VOICE_ERR_SERVER, 3);
     open_chat(ANA);
-    KD(WEB); host_tick(1000); KD(WEB); host_tick(200); shot("v07_sin_senal");
+    KD(WEB); host_tick(1000); KD(WEB); host_tick(200);
     host_tick(4000);
     CHECK(RT()->voice_state == VOICE_ERROR && host_voice_has_audio(), "error con el audio guardado");
     shot("v08_error_red");
     KD(WEB); host_tick(2000);
-    CHECK(!strcmp(reply_text(), "Volvio la red") && host_voice_starts() == 1, "Reintentar usa el mismo audio");
+    CHECK(!strcmp(reply_text(), "Volvio el servidor") && host_voice_starts() == 1, "Reintentar usa el mismo audio");
+}
+/* Sin señal no hay que tocar nada: la pantalla dice que se manda solo, y se manda solo */
+static void t_v_net_waits(void) {
+    host_voice_script("Volvio la red", 3, VOICE_ERR_NET, 40);
+    open_chat(ANA);
+    KD(WEB); host_tick(1000); KD(WEB); host_tick(200); shot("v07_sin_senal");
+    host_tick(5000);
+    CHECK(RT()->voice_state == VOICE_TRANSCRIBING && host_voice_has_audio(), "sigue esperando (%u)", RT()->voice_state);
+    host_tick(30000);
+    CHECK(!strcmp(reply_text(), "Volvio la red") && host_voice_starts() == 1, "llega solo");
 }
 static void t_v_repeat_key(void) {
     host_voice_script("x", 3, VOICE_ERR_SERVER, 200);
@@ -780,6 +794,175 @@ static void t_screens_normal(void) { screens(FONT_SZ_NORMAL, "p1"); }
 static void t_screens_large(void) { screens(FONT_SZ_LARGE, "p2"); }
 #endif
 
+/* =========================================================================
+ * Segunda revision (independiente, sobre el binario del V05): cosas que el telefono hace
+ * y el simulador no hacia. Ahora el simulador las hace.
+ * ========================================================================= */
+#ifndef CODIGO_ANTERIOR
+/* 36. Reintentar mandaba el ultimo SMS leido, no el que fallo */
+static void t_reintento_texto(void) {
+    int f = add(ANA, 3, 0, 0, T(24, 12, 0), "Esto es lo que fallo");
+    host_key(MSG_SMSV2_REFRESH);
+    open_chat(ANA); KD(UP);
+    pick_option(1);
+    CHECK(host_sent_count() == 1 && !strcmp(host_sent_body(0), "Esto es lo que fallo"), "salio '%s'", host_sent_count() ? host_sent_body(0) : "");
+    CHECK(!host_db_exists(f) && !host_db_in_list(f), "el fallido viejo se va cuando el reintento sale");
+    int n = 0;
+    for (uint16 i = 0; i < RT()->msg_count; i++) if (RT()->msgs[i].mo_mt == MMISMS_MO_SEND_FAIL) n++;
+    CHECK(n == 0, "no queda ninguno en rojo");
+}
+/* 36b. Si el reintento vuelve a fallar queda uno solo; y ofrecer la otra SIM manda el mismo texto */
+static void t_reintento_otra_sim(void) {
+    host_set_sims(1, 1); sms_v2_persist()->pref_sim = SIM_PREF_1;
+    host_set_send_mode(HOST_SEND_FAIL);
+    open_chat(ANA); type_reply("Llego a las 8"); KD(WEB);
+    CHECK(host_top_win() == WIN_SMSV2_DIALOG && RT()->dlg_kind == DLG_SEND_RETRY_SIM, "ofrece la otra SIM");
+    host_set_send_mode(HOST_SEND_OK);
+    KD(WEB);
+    CHECK(host_sent_count() == 2 && !strcmp(host_sent_body(1), "Llego a las 8"), "el segundo intento lleva el mismo texto");
+    int rojos = 0, id = host_db_total() - 1;
+    for (int i = 0; i < host_db_total(); i++) if (host_db_exists(i) && STATE_MO_MT(host_db_node(i)->flag) == MMISMS_MO_SEND_FAIL) rojos++;
+    CHECK(rojos == 0 && host_db_sim(id) == 1, "salio por la SIM 2 y no quedan fallidos (%d)", rojos);
+}
+/* 37. Elegir SIM 2: PostMsg entrega una direccion, no el numero */
+static void t_elegir_sim(void) {
+    host_set_sims(1, 1); sms_v2_persist()->pref_sim = SIM_PREF_ASK;
+    open_chat(ANA); type_reply("Por la dos"); KD(WEB);
+    CHECK(RT()->dlg_kind == DLG_SIM_PICKER, "pregunta");
+    KD(DOWN); KD(WEB);
+    CHECK(host_sent_count() == 1 && host_db_sim(host_db_total() - 1) == 1, "hilo: sale por la SIM 2");
+    type_reply("Por la uno"); KD(WEB); KD(WEB);
+    CHECK(host_sent_count() == 2 && host_db_sim(host_db_total() - 1) == 0, "hilo: sale por la SIM 1");
+    KD(UP); host_key(MSG_KEYDOWN_CANCEL);
+    static wchar w[] = { 'H', 'o', 'l', 'a', 0 };
+    sms_v2_open_compose(BETO, w, 4); host_pump();
+    KD(WEB); CHECK(RT()->dlg_kind == DLG_SIM_PICKER, "redactar pregunta");
+    KD(DOWN); KD(WEB);
+    CHECK(host_sent_count() == 3 && host_db_sim(host_db_total() - 1) == 1, "redactar: sale por la SIM 2");
+}
+/* 38. Los SMS recibidos por la SIM 2 decian S1 y "Misma SIM" contestaba por la 1 */
+static void t_sim_de_cada_sms(void) {
+    host_set_sims(1, 1); sms_v2_persist()->pref_sim = SIM_PREF_SAME_ORIG;
+    add(BETO, 1, 1, 1, T(24, 12, 0), "te escribo a la 2");
+    host_key(MSG_SMSV2_REFRESH);
+    CHECK(SMSV2_LT(RT(), list_pos(BETO)).last_sim == 1, "la lista sabe que entro por la SIM 2");
+    sms_v2_mark_thread_unread(ANA);
+    CHECK(MMISMS_UNREAD_MT_SIM(1) == 1 && MMISMS_UNREAD_MT_SIM(0) == 1, "no leidos por SIM: %u y %u", MMISMS_UNREAD_MT_SIM(0), MMISMS_UNREAD_MT_SIM(1));
+    open_chat(BETO); type_reply("ok"); KD(WEB);
+    CHECK(host_sent_count() == 1 && host_db_sim(host_db_total() - 1) == 1, "contesta por la SIM 2");
+}
+static void tics(int n) { for (int i = 0; i < n; i++) host_tick(100); }
+/* 39. Borrar cientos llenaba la cola de confirmaciones y reiniciaba el telefono */
+static void t_borrar_cientos(void) {
+    int de_ana[900], otros = add(BETO, 1, 1, 0, T(24, 12, 0), "no me borres");
+    char b[260];
+    for (int i = 0; i < 900; i++) {
+        snprintf(b, sizeof(b), i % 9 ? "mensaje %d" : "Este es largo, para que ocupe varias partes y se vea que se borran todas juntas, sin dejar pedazos sueltos en la memoria del telefono ni en la lista: 1234567890 1234567890, numero %d", i);
+        de_ana[i] = add(ANA, 1 + (i % 4 == 0), i % 7 == 0 && i % 4, 0, T(1 + i / 60, i / 25 % 24, i % 60), b);
+    }
+    host_key(MSG_SMSV2_REFRESH);
+    select_pos(list_pos(ANA)); pick_option(2); KD(WEB);
+    CHECK(host_top_win() == WIN_SMSV2_DIALOG && RT()->dlg_kind == DLG_BUSY, "muestra el avance"); shot("r39_borrando");
+    KD(WEB); CHECK(RT()->dlg_kind == DLG_BUSY, "aceptar no lo corta");
+    for (int i = 0; i < 200 && host_top_win() == WIN_SMSV2_DIALOG; i++) tics(1);
+    int vivos = 0, fantasmas = 0;
+    for (int i = 0; i < 900; i++) { vivos += host_db_exists(de_ana[i]); fantasmas += host_db_in_list(de_ana[i]) != 0; }
+    CHECK(vivos == 0 && fantasmas == 0, "quedan %d sin borrar y %d fantasmas en la lista de Stock", vivos, fantasmas);
+    CHECK(host_db_exists(otros) && host_db_unread(otros), "Beto no se toca");
+    CHECK(host_top_win() == WIN_SMSV2_LIST && list_pos(ANA) < 0 && list_pos(BETO) >= 0, "vuelve a la lista al dia");
+    CHECK(RT()->job_kind == JOB_NONE && RT()->cnf_pend == 0, "sin trabajo pendiente");
+}
+/* 39b. "Detener" deja lo que falta como estaba; cerrar con la tecla roja tambien */
+static void t_detener_borrado(void) {
+    for (int i = 0; i < 400; i++) add(ANA, 1, 0, 0, T(1 + i / 60, 3, i % 60), "uno mas");
+    host_key(MSG_SMSV2_REFRESH);
+    select_pos(list_pos(ANA)); pick_option(2); KD(WEB); tics(2);
+    KD(CANCEL);
+    int n = host_db_count_msgs(); tics(20);
+    CHECK(n > 50 && n < 390 && host_db_count_msgs() == n && RT()->job_kind == JOB_NONE, "se detuvo en %d", n);
+    CHECK(list_pos(ANA) >= 0 && SMSV2_LT(RT(), list_pos(ANA)).total_msgs + 1 == n, "la lista cuenta lo que quedo");
+}
+/* 39c. Varias conversaciones grandes a la vez */
+static void t_borrar_varias(void) {
+    for (int i = 0; i < 600; i++) { char num[16]; snprintf(num, sizeof(num), "11444400%02d", i % 6); add(num, 1, i % 3 == 0, i & 1, T(1 + i / 60, 4, i % 60), "varias"); }
+    host_key(MSG_SMSV2_REFRESH);
+    pick_option(3);
+    for (uint16 i = 0; i < RT()->list_count; i++) SMSV2_LT(RT(), i).selected = 1;
+    host_key(MSG_KEYDOWN_CANCEL); /* Borrar */
+    KD(WEB);
+    for (int i = 0; i < 200 && host_top_win() == WIN_SMSV2_DIALOG; i++) tics(1);
+    CHECK(host_db_count_msgs() == 0 && RT()->list_count == 0, "quedan %d", host_db_count_msgs());
+}
+/* 40. Leer una conversacion con cientos sin leer: en tandas, y pasan a la lista de leidos de Stock */
+static void t_leer_cientos(void) {
+    int id[300];
+    for (int i = 0; i < 300; i++) id[i] = add(ANA, 1, 1, 0, T(2 + i / 60, 5, i % 60), "sin leer");
+    host_key(MSG_SMSV2_REFRESH);
+    open_chat(ANA); tics(120);
+    int faltan = 0;
+    for (int i = 0; i < 300; i++) faltan += host_db_unread(id[i]) || host_db_in_list(id[i]) != 2;
+    CHECK(faltan == 0, "faltan %d", faltan);
+    CHECK(MMISMS_UNREAD_MT_ALL == 0, "contador en %u", MMISMS_UNREAD_MT_ALL);
+    KD(UP); host_key(MSG_KEYDOWN_CANCEL);
+    for (int i = 0; i < 200; i++) id[i] = add(BETO, 1, 1, 0, T(8, 5, i % 60), "sin leer");
+    host_key(MSG_SMSV2_REFRESH);
+    select_pos(list_pos(BETO)); pick_option(1);
+    for (int i = 0; i < 200 && host_top_win() == WIN_SMSV2_DIALOG; i++) tics(1);
+    faltan = 0; for (int i = 0; i < 200; i++) faltan += host_db_unread(id[i]);
+    CHECK(faltan == 0 && host_top_win() == WIN_SMSV2_LIST, "marcar desde la lista: faltan %d", faltan);
+}
+/* 41. Los borradores sobreviven a apagar el telefono */
+static void t_borrador_apagar(void) {
+    open_chat(ANA); type_reply("no me pierdas \xC3\xB1"); KD(UP); host_key(MSG_KEYDOWN_CANCEL);
+    open_chat(BETO); type_reply("otro"); KD(UP); host_key(MSG_KEYDOWN_CANCEL);
+    sms_v2_clear_draft(BETO);
+    host_reiniciar();
+    sms_v2_cold_boot_init(); sms_v2_open_list(); host_pump();
+    CHECK(!strcmp(draft_of(ANA), "no me pierdas \xC3\xB1"), "quedo '%s'", draft_of(ANA));
+    CHECK(!draft_of(BETO)[0], "el borrado no vuelve");
+    CHECK(SMSV2_LT(RT(), list_pos(ANA)).has_draft, "la lista lo muestra");
+    open_chat(ANA); CHECK(!strcmp(reply_text(), "no me pierdas \xC3\xB1"), "y vuelve a la caja");
+}
+/* 42. Entra un SMS con la pregunta "eliminar conversacion" abierta: ese no se borra */
+static void t_borrar_y_entra(void) {
+    select_pos(list_pos(ANA)); pick_option(2);
+    host_incoming("+5491155550001", "recien llegado", 0); host_pump();
+    int nuevo = host_db_total() - 1;
+    KD(WEB);
+    CHECK(host_db_exists(nuevo) && host_db_unread(nuevo), "el nuevo sigue, sin leer");
+    CHECK(list_pos(ANA) >= 0 && SMSV2_LT(RT(), list_pos(ANA)).total_msgs == 1, "los viejos se borraron");
+}
+/* 43. Hilo abierto pero tapado: lo que entra no se marca leido hasta que se ve */
+static void t_tapado_no_lee(void) {
+    open_chat(ANA); KD(OK);
+    CHECK(host_top_win() == WIN_SMSV2_OPTIONS, "menu encima");
+    host_incoming("+5491155550001", "me viste?", 0); host_pump(); tics(20);
+    int nuevo = host_db_total() - 1;
+    CHECK(host_db_unread(nuevo), "sigue sin leer");
+    KD(CANCEL); tics(10);
+    CHECK(!host_db_unread(nuevo) && host_db_in_list(nuevo) == 2, "al destaparse, leido");
+}
+/* 44. Un registro que ya borro Stock no se vuelve a borrar: puede ser de otro SMS */
+static void t_borrar_ajeno(void) {
+    open_chat(ANA); KD(UP); KD(UP);
+    pick_option(5 - 1);
+    CHECK(RT()->dlg_kind == DLG_CONFIRM_DEL_MSG, "pregunta");
+    uint16 rec = RT()->dlg_rec_id;
+    int era = -1; for (int i = 0; i < host_db_total(); i++) if (host_db_exists(i) && host_db_node(i)->record_id == rec) era = i;
+    host_stock_delete(era);
+    KD(WEB);
+    CHECK(host_deleted_count() == 0, "no se borro nada mas");
+}
+/* 45. 1500 mensajes: el tiempo no crece con el cuadrado */
+static void t_recorridos(void) {
+    for (int i = 0; i < 1400; i++) { char num[16]; snprintf(num, sizeof(num), "11333300%02d", i % 40); add(num, 1, i % 50 == 0, 0, T(1 + i / 60, 6, i % 60), "lleno"); }
+    host_key(MSG_SMSV2_REFRESH);
+    uint32 a = host_box_calls(); host_key(MSG_SMSV2_REFRESH); uint32 lista = host_box_calls() - a;
+    open_chat("1133330007"); a = host_box_calls(); host_key(MSG_SMSV2_REFRESH);
+    CHECK(lista < 60 && host_box_calls() - a < 60, "GetOrderByBox: %u en la lista, %u en el hilo", lista, host_box_calls() - a);
+}
+#endif
+
 typedef struct { const char *name; TestFn fn; int is_bug; } Test;
 static const Test k_tests[] = {
     { "01 envio fallido no mueve mensajes viejos", t_fail_keeps_old_time, 1 },
@@ -823,6 +1006,19 @@ static const Test k_tests[] = {
     { "34 la red nunca confirma", t_cnf_never_comes, 0 },
     { "35 texto largo desde otra app", t_prefill_too_long, 1 },
 #ifndef CODIGO_ANTERIOR
+    { "36 reintentar manda el texto que fallo", t_reintento_texto, 1 },
+    { "36b probar con la otra SIM", t_reintento_otra_sim, 1 },
+    { "37 elegir SIM 1 o SIM 2", t_elegir_sim, 1 },
+    { "38 SIM por la que entro cada SMS", t_sim_de_cada_sms, 1 },
+    { "39 borrar 900 mensajes", t_borrar_cientos, 1 },
+    { "39b detener un borrado largo", t_detener_borrado, 1 },
+    { "39c borrar varias conversaciones grandes", t_borrar_varias, 1 },
+    { "40 cientos sin leer", t_leer_cientos, 1 },
+    { "41 borradores despues de apagar", t_borrador_apagar, 1 },
+    { "42 entra un SMS mientras pregunta si borrar", t_borrar_y_entra, 1 },
+    { "43 conversacion tapada no marca leido", t_tapado_no_lee, 1 },
+    { "44 no borrar un registro reutilizado", t_borrar_ajeno, 1 },
+    { "45 recorridos con 1400 mensajes", t_recorridos, 1 },
 #if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_SIMULATED
     { "V1 dictar con la caja vacia", t_v_direct, 0 },
     { "V2 mantener # agrega", t_v_long_hash, 0 },
@@ -831,6 +1027,7 @@ static const Test k_tests[] = {
     { "V5 salir y volver con resto", t_v_overflow_leave, 0 },
     { "V6 reintento automatico", t_v_auto_retry, 0 },
     { "V7 reintento manual", t_v_manual_retry, 0 },
+    { "V7b sin señal espera sola", t_v_net_waits, 0 },
     { "V8 repetir y cancelar", t_v_repeat_key, 0 },
     { "V9 sin voz", t_v_no_speech, 0 },
     { "V10 microfono ocupado", t_v_mic_busy, 0 },
@@ -869,6 +1066,10 @@ int main(int argc, char **argv) {
                 CHECK(host_stats()->heap_bad_free == 0, "SCI_FREE invalido");
                 CHECK(host_stats()->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "fuga de memoria (%u vivos)", host_stats()->heap_live);
                 CHECK(host_stats()->calls_unsimulated == 0, "API Stock inesperada");
+#ifndef CODIGO_ANTERIOR
+                CHECK(host_list_faults() == 0, "%d operaciones romperian la lista de Stock", host_list_faults());
+                CHECK(host_cnf_max() < 400, "%d confirmaciones en cola (con 500 se reinicia)", host_cnf_max());
+#endif
                 CHECK(rt->msg_focus < (int16)rt->msg_count || rt->msg_count == 0, "foco fuera de rango");
                 int r[2] = { g_ok, g_bad };
                 if (write(pfd[1], r, sizeof(r)) != sizeof(r)) _exit(9);

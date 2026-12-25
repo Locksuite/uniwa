@@ -72,6 +72,7 @@ typedef struct {
     volatile uint8 pdp_mal;     /* el ultimo intento fallo o se corto */
     uint8    sim, sims_mal;
     uint8    con, ep, luz, intentos;
+    uint32   t_vida;            /* ultimo avance del servidor que ya se le conto a la pantalla */
     volatile uint32 netid;
     uint32   turno;             /* distingue los avisos de una sesion vieja */
     uint32   t_pdp, t_pdp_prox;
@@ -321,10 +322,13 @@ static uint32 dns(VoiceRed *r, uint32 t) { /* 0 = todavia no */
         return ip;
     }
     if (r->ip[r->ep]) return r->ip[r->ep];
+    /* Una consulta por paso, sin esperar la respuesta (el resolvedor lleva sus propios tiempos). La funcion
+     * publica espera hasta 10 s adentro: congelaba las teclas y se perdia lo que se decia. */
     if ((int32)(t - r->t_dns) < 0) return 0u;
-    r->t_dns = t + 2000u; /* el ritmo de los clientes nativos */
-    const uint8 *he = sdk_gethostbyname_ext(r->conf.host[r->ep], r->netid);
-    if (!he) return 0u;
+    r->t_dns = t + 150u;
+    int32 err = 1;
+    const uint8 *he = sdk_dns_consulta(r->conf.host[r->ep], 2u, sdk_dns_netif(r->netid), &err, PNULL);
+    if (!he || err != 0) return 0u;
     const uint8 * const *lista = *(const uint8 * const * const *)(he + 0x18u);
     if (!lista || !lista[0]) return 0u;
     for (uint32 i = 0u; i < 4u; i++) b[i] = lista[0][i];
@@ -420,12 +424,19 @@ static uint8 *pedir_ring(uint32 *n) {
     return (uint8 *)PNULL;
 }
 
+/* on = 1: la pantalla no se apaga (al apagarse se bloquea, y el bloqueo corta la grabacion) */
+static void luz(VoiceRed *r, uint8 on) {
+    if (r->luz == on) return;
+    r->luz = on;
+    sdk_AllowTurnOffBackLight(on ? 0u : 1u);
+}
+
 static void soltar(SmsV2Runtime *rt) {
     VoiceRed *r = (VoiceRed *)rt->voice_red;
     if (!r) return;
     if (r->c.ops) vd_cancel(&r->c);     /* para el microfono y cierra el socket */
     pdp_soltar(r);
-    if (r->luz) sdk_AllowTurnOffBackLight(1u);
+    luz(r, 0u);
     rt->voice_red = PNULL;              /* desde aca ni la interrupcion ni MMIPDP lo ven */
     if (r->ring) sdk_SCI_FREE(r->ring, __FILE__, __LINE__);
     if (r->pcm) sdk_SCI_FREE(r->pcm, __FILE__, __LINE__);
@@ -478,8 +489,7 @@ static uint8 b_start(void) {
     r->t_pdp_prox = t;
     r->t_online = t;
     if (!vd_start(&r->c)) { soltar(rt); rt->voice_red_err = VOICE_ERR_MIC; return 0u; }
-    sdk_AllowTurnOffBackLight(0u); /* que no se apague ni se bloquee mientras se habla */
-    r->luz = 1u;
+    luz(r, 1u);
     rt->voice_red_err = VOICE_ERR_NONE;
     return 1u;
 }
@@ -490,6 +500,7 @@ static uint8 err_de(uint8 e) {
         case VD_ERR_SIN_VOZ: return VOICE_ERR_NO_SPEECH;
         case VD_ERR_MIC:     return VOICE_ERR_MIC;
         case VD_ERR_CLAVE:   return VOICE_ERR_KEY;
+        case VD_ERR_PERDIDO: return VOICE_ERR_LOST;
         default:             return VOICE_ERR_SERVER;
     }
 }
@@ -507,6 +518,18 @@ static void b_tick(void) {
         r->intentos = 0u;
         sms_v2_rt()->voice_sim = r->sim; /* esta SIM tiene datos: empezar por ella la proxima vez */
     }
+    /* Mientras se habla, y mientras se espera un texto que esta por llegar. Sin señal o con un error en
+     * pantalla no se gasta bateria: el audio ya esta guardado y sigue solo con la pantalla apagada. */
+    e = vd_state(&r->c);
+    luz(r, (e == VD_GRABANDO || ((e == VD_ENVIANDO || e == VD_TRANSCRIBIENDO) && (int32)(t - r->t_online) < 20000)) ? 1u : 0u);
+}
+
+static uint8 b_status(void) {
+    VoiceRed *r = red();
+    if (!r) return 0u;
+    uint8 s = (vd_state(&r->c) == VD_GRABANDO) ? VOICE_ST_GRABA : 0u;
+    if (r->c.t_avance != r->t_vida) { r->t_vida = r->c.t_avance; s |= VOICE_ST_AVANZA; }
+    return s;
 }
 
 static uint8 b_level(void) { VoiceRed *r = red(); return r ? vd_level(&r->c) : 0u; }
@@ -541,6 +564,7 @@ static uint8 b_poll(wchar *out, uint16 cap, uint16 *len) {
     }
     if (e != VD_ERROR) return VOICE_POLL_WAIT;
     rt->voice_red_err = err_de(vd_error(&r->c));
+    luz(r, 0u);
     return VOICE_POLL_ERROR;
 }
 
@@ -567,7 +591,7 @@ static uint8 b_retry(void) {
 static void b_cancel(void) { SmsV2Runtime *rt = sms_v2_rt(); if (rt) soltar(rt); }
 
 static const SmsV2VoiceBackend g_voice_red = {
-    "red", b_available, b_start, b_tick, b_level, b_stop, b_poll, b_progress, b_last_error, b_retry, b_cancel
+    "red", b_available, b_start, b_tick, b_status, b_level, b_stop, b_poll, b_progress, b_last_error, b_retry, b_cancel
 };
 
 const SmsV2VoiceBackend *sms_v2_voice_backend_red(void) { return &g_voice_red; }

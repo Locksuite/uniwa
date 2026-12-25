@@ -26,7 +26,8 @@ typedef enum {
     VD_ERR_SIN_VOZ  = 3,  /* no se escucho nada */
     VD_ERR_MIC      = 4,  /* el microfono no arranco o dejo de dar audio */
     VD_ERR_CLAVE    = 5,  /* la clave del telefono no coincide con la del servidor */
-    VD_ERR_LLENO    = 6   /* aviso, no corta el dictado: se lleno la memoria y se transcribe lo grabado */
+    VD_ERR_LLENO    = 6,  /* aviso, no corta el dictado: se lleno la memoria y se transcribe lo grabado */
+    VD_ERR_PERDIDO  = 7   /* el servidor nuevo no tiene el principio y el telefono ya lo solto: hay que repetir */
 } VdError;
 
 /* Codecs. Desde VD_CODEC_ARCHIVO, mic_read entrega BYTES de un archivo ya codificado. */
@@ -76,7 +77,7 @@ typedef struct {
     uint8_t  red, ep, fallas, claves_mal;
     uint8_t  start_env, fin_env, got_pend, forzar;
     uint8_t  cerrado, hay_medio, medio, ultimo_err;
-    uint8_t  motivo, parte, _res[2];
+    uint8_t  motivo, parte, huecos, _res;
 
     /* audio codificado: posiciones absolutas desde el inicio del dictado */
     uint32_t cab;        /* bytes producidos */

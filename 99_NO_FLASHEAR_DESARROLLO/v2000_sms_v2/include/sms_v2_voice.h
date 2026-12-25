@@ -45,7 +45,8 @@ typedef enum {
     VOICE_ERR_NO_SPEECH = 3, /* no se escucho voz */
     VOICE_ERR_MIC       = 4, /* microfono ocupado */
     VOICE_ERR_KEY       = 5, /* el servidor no reconoce la clave de este telefono */
-    VOICE_ERR_MEM       = 6  /* no hay memoria para grabar */
+    VOICE_ERR_MEM       = 6, /* no hay memoria para grabar */
+    VOICE_ERR_LOST      = 7  /* cambio el servidor y el principio del audio ya no esta: hay que repetir */
 } SmsV2VoiceErr;
 
 #define VOICE_POLL_WAIT  0u
@@ -58,6 +59,9 @@ typedef enum {
 #define SMSV2_VOICE_MAX_DS   1200u /* 120 s maximo por dictado */
 #define SMSV2_VOICE_IDLE_DS  450u  /* 45 s sin ningun avance = error (con el audio guardado) */
 #define SMSV2_VOICE_AUTO_RETRY 2u  /* reintentos automaticos antes de preguntar */
+#define SMSV2_VOICE_NET_DS   6000u /* 10 min esperando señal, con el audio guardado, antes de preguntar */
+#define VOICE_ST_GRABA  1u         /* status(): el microfono sigue abierto */
+#define VOICE_ST_AVANZA 2u         /* status(): el servidor dio señales de vida desde la ultima vez */
 #define SMSV2_VOICE_TEXT_MAX 1600u /* ~2 min de habla; lo que no entra en un SMS queda en espera */
 
 /* Contrato del backend: todas las funciones son no bloqueantes. */
@@ -66,6 +70,7 @@ typedef struct {
     uint8  (*available)(void);   /* 1 si se puede dictar (config y APIs listas) */
     uint8  (*start)(void);       /* empieza a capturar el microfono; descarta el audio anterior */
     void   (*tick)(void);        /* cada 100 ms mientras la pantalla de dictado esta abierta */
+    uint8  (*status)(void);      /* VOICE_ST_*: el microfono puede cerrarse solo (memoria llena, falla) */
     uint8  (*level)(void);       /* 0..7 para el vumetro */
     uint8  (*stop)(void);        /* corta la grabacion y pide el texto (asincrono) */
     uint8  (*poll)(wchar *out, uint16 cap, uint16 *len_out); /* VOICE_POLL_* */

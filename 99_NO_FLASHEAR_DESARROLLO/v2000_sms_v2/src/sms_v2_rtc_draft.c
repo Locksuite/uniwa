@@ -105,6 +105,14 @@ void sms_v2_on_incoming_sms_order(MMISMS_STATE_T *st) {
     if (STATE_STORAGE(st->flag) == MN_SMS_STORAGE_ME && st->record_id < MMISMS_MAX_ME_NUM_V2) {
         sms_v2_stamp_record_rtc(st->record_id, now_rtc);
     }
+    /* Llego con la pregunta "eliminar conversacion" abierta, o mientras se borra: ese no se toca */
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (rt && STATE_STORAGE(st->flag) == MN_SMS_STORAGE_ME &&
+        (rt->job_kind == JOB_DELETE || (msdk_mmk_is_open_win(WIN_ID_SMSV2_DIALOG) &&
+         (rt->dlg_kind == DLG_CONFIRM_DEL_THREAD || rt->dlg_kind == DLG_CONFIRM_DEL_MULTI)))) {
+        if (rt->keep_n >= 16u) rt->keep_n = 15u;
+        rt->keep_rec[rt->keep_n++] = st->record_id;
+    }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST) || msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
         MmiWinId win = msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD) ? WIN_ID_SMSV2_THREAD : WIN_ID_SMSV2_LIST;
         msdk_mmk_post_win_msg(win, MSG_SMSV2_REFRESH, PNULL, 0u);
@@ -141,9 +149,64 @@ static void str_copy(char *dst, const char *src, uint32 cap) {
     dst[i] = '\0';
 }
 
+/* --- Borradores en la memoria permanente ---
+ * Un item NV propio por borrador (0xC9E4..0xC9F5: nadie los usa en el V05, ni usuario ni kernel), con
+ * la misma funcion con la que Stock guarda items propios de hasta 2812 B. Antes vivian solo en RAM y
+ * se perdian al apagar, aunque el menu dice "Guardar borrador". */
+#define DRAFT_NV_ID     0xC9E4u
+#define DRAFT_NV_MAGIC  0x31524244u /* "DBR1" */
+typedef struct {
+    uint32 magic;
+    uint32 crc;
+    SmsV2Draft d;
+} DraftNv;
+
+static uint32 draft_crc(const SmsV2Draft *d) {
+    const uint8 *p = (const uint8 *)d;
+    uint32 c = 0xFFFFFFFFu;
+    for (uint32 i = 0u; i < (uint32)sizeof(*d); i++) {
+        c ^= p[i];
+        for (uint32 b = 0u; b < 8u; b++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return c;
+}
+
+static void draft_store(SmsV2Runtime *rt, const SmsV2Draft *slot) {
+    uint32 i = (uint32)(slot - rt->drafts);
+    if (i >= SMSV2_MAX_DRAFTS) return;
+    DraftNv *n = (DraftNv *)sdk_SCI_ALLOCA((uint32)sizeof(DraftNv), __FILE__, __LINE__);
+    if (!n) return;
+    n->magic = DRAFT_NV_MAGIC;
+    sdk_SCI_MEMCPY(&n->d, slot, (uint32)sizeof(*slot));
+    n->crc = draft_crc(&n->d);
+    (void)sdk_EFS_NvWrite((uint16)(DRAFT_NV_ID + i), (uint16)sizeof(DraftNv), n, 0u);
+    sdk_SCI_FREE(n, __FILE__, __LINE__);
+}
+
+/* La primera vez que se usan (no al encender: el arranque no se toca) */
+void sms_v2_drafts_load(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt || rt->drafts_loaded) return;
+    rt->drafts_loaded = 1u;
+    DraftNv *n = (DraftNv *)sdk_SCI_ALLOCA((uint32)sizeof(DraftNv), __FILE__, __LINE__);
+    if (!n) return;
+    for (uint32 i = 0u; i < SMSV2_MAX_DRAFTS; i++) {
+        sdk_SCI_MEMCLR(n, (uint32)sizeof(*n));
+        if (sdk_EFS_NvRead((uint16)(DRAFT_NV_ID + i), (uint16)sizeof(DraftNv), n) != 0u) continue;
+        if (n->magic != DRAFT_NV_MAGIC || n->crc != draft_crc(&n->d)) continue;
+        if (n->d.used != 1u || n->d.text_len == 0u || n->d.text_len >= SMSV2_DRAFT_CHARS) continue;
+        n->d.key[SMSV2_KEY_MAX - 1u] = '\0';
+        n->d.raw_num[SMSV2_NUM_MAX - 1u] = '\0';
+        n->d.text[n->d.text_len] = 0u;
+        sdk_SCI_MEMCPY(&rt->drafts[i], &n->d, (uint32)sizeof(SmsV2Draft));
+    }
+    sdk_SCI_FREE(n, __FILE__, __LINE__);
+}
+
 SmsV2Draft *sms_v2_find_draft(const char *key) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt || !key || !key[0]) return PNULL;
+    sms_v2_drafts_load();
     for (uint32 i = 0u; i < SMSV2_MAX_DRAFTS; i++) {
         if (rt->drafts[i].used && str_eq(rt->drafts[i].key, key)) {
             return &rt->drafts[i];
@@ -187,6 +250,7 @@ void sms_v2_save_draft(const char *key, const char *raw_num, const wchar *text, 
     slot->text_len     = len;
     sdk_SCI_MEMCPY(slot->text, text, (uint32)len * sizeof(wchar));
     slot->text[len] = 0u;
+    draft_store(rt, slot);
 }
 
 /* Borradores sin destinatario: hasta 3 ("_ORPHAN_", "_ORPHAN2", "_ORPHAN3"). Antes habia uno solo
@@ -224,16 +288,11 @@ void sms_v2_compose_draft_key(const SmsV2Runtime *rt, char *key_out) {
 void sms_v2_clear_draft(const char *key) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt || !key || !key[0]) return;
+    sms_v2_drafts_load();
     for (uint32 i = 0u; i < SMSV2_MAX_DRAFTS; i++) {
         if (rt->drafts[i].used && str_eq(rt->drafts[i].key, key)) {
             sdk_SCI_MEMCLR(&rt->drafts[i], sizeof(SmsV2Draft));
+            draft_store(rt, &rt->drafts[i]);
         }
     }
-}
-
-/* SFS calls disabled on hardware (C:\ is invalid / extra stack args in SFS_CreateFile reset phone) */
-void sms_v2_sync_drafts_to_sfs(void) {
-}
-
-void sms_v2_load_drafts_from_sfs(void) {
 }

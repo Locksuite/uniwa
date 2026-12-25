@@ -125,12 +125,13 @@ static int in_some_draft(const char *txt) {
 }
 
 static int g_sent0, g_del0, g_long;
+static int g_preg; /* pregunta que abrio el dialogo */
 static void check(int user_key, int alerted) {
     SmsV2Runtime *rt = RT();
     HostStats *h = host_stats();
     INV(host_statusbar_violations() == 0, "se escribio en la barra de estado");
     INV(h->heap_bad_free == 0, "SCI_FREE invalido");
-    INV(h->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "fuga: %u bytes vivos", h->heap_live);
+    INV(h->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u + (rt->job_kind ? 4900u + 4096u : 0u), "fuga: %u bytes vivos", h->heap_live);
     INV(h->calls_unsimulated == 0, "API Stock inesperada");
     INV(rt->msg_count <= SMSV2_WIN_MSGS && rt->list_count <= SMSV2_MAX_THREADS, "contadores");
     INV(rt->msg_focus >= -1 && (rt->msg_focus < (int16)rt->msg_count || rt->msg_focus <= 0), "foco %d de %u", rt->msg_focus, rt->msg_count);
@@ -166,17 +167,22 @@ static void check(int user_key, int alerted) {
 
     /* Que se borro */
     for (int i = g_del0; i < host_deleted_count(); i++) {
-        int id = host_deleted_id(i); char k[SMSV2_KEY_MAX]; norm(host_db_num(id), k);
+        int id = host_deleted_id(i); char k[SMSV2_KEY_MAX], k2[SMSV2_KEY_MAX]; norm(host_db_num(id), k);
         int ok = 0;
-        if (user_key && g_a.top == WIN_SMSV2_DIALOG) {
-            if (g_a.dlg_kind == DLG_CONFIRM_DEL_THREAD) ok = !strcmp(k, (g_dlg.opt_src == OPT_SRC_LIST) ? g_dlg.sel_key : g_dlg.thr_key);
-            else if (g_a.dlg_kind == DLG_CONFIRM_DEL_MSG) ok = (id == g_dlg.foc_id);
-            else if (g_a.dlg_kind == DLG_CONFIRM_DEL_MULTI) for (int j = 0; j < g_dlg.nmark; j++) if (!strcmp(k, g_dlg.mark[j])) ok = 1;
+        int kind = g_a.dlg_kind == DLG_BUSY ? g_preg : g_a.dlg_kind; /* un borrado largo sigue solo, con lo que se confirmo */
+        if ((user_key || g_a.dlg_kind == DLG_BUSY) && g_a.top == WIN_SMSV2_DIALOG) {
+            if (kind == DLG_CONFIRM_DEL_THREAD) ok = !strcmp(k, (g_dlg.opt_src == OPT_SRC_LIST) ? g_dlg.sel_key : g_dlg.thr_key);
+            else if (kind == DLG_CONFIRM_DEL_MSG) ok = (id == g_dlg.foc_id);
+            else if (kind == DLG_CONFIRM_DEL_MULTI) for (int j = 0; j < g_dlg.nmark; j++) if (!strcmp(k, g_dlg.mark[j])) ok = 1;
         }
+        /* un fallido se va cuando su reintento ya salio con el mismo texto y al mismo numero */
+        if (!ok && host_db_failed(id)) for (int j = 0; j < host_sent_count(); j++) { norm(host_sent_num(j), k2); if (!strcmp(k, k2) && !strcmp(host_sent_body(j), host_db_text(id))) ok = 1; }
         INV(ok, "se borro el mensaje %d de %s sin confirmarlo (ventana 0x%x, pregunta %d sobre %s/%s/%d)", id, k, g_a.top, g_a.dlg_kind, g_dlg.sel_key, g_dlg.thr_key, g_dlg.foc_id);
     }
     g_del0 = host_deleted_count();
-    if (host_top_win() == WIN_SMSV2_DIALOG && (g_a.top != WIN_SMSV2_DIALOG || g_a.dlg_kind != (int)rt->dlg_kind)) g_dlg = g_a;
+    if (host_top_win() == WIN_SMSV2_DIALOG && (g_a.top != WIN_SMSV2_DIALOG || g_a.dlg_kind != (int)rt->dlg_kind) && rt->dlg_kind != DLG_BUSY) { g_dlg = g_a; g_preg = (int)rt->dlg_kind; }
+    INV(host_list_faults() == 0, "se rompio la lista de mensajes de Stock");
+    INV(host_cnf_max() < 400, "%d confirmaciones en cola (con 500 se reinicia)", host_cnf_max());
 
     /* Lo escrito no se pierde: ni en un cierre que no pidio el usuario, ni al salir con "Atras" */
     int sent_now = host_sent_count() > sent_before, del_now = host_deleted_count() > del_before;
@@ -276,7 +282,7 @@ static int run_seed(uint32 seed, int steps) {
     host_set_sims(1, (uint8)((seed >> 2) & 1u));
     host_pb_add("Ana", "1155550001"); host_pb_add("Beto P\xC3\xA9rez de la Fuente", "1155550002"); host_pb_add(("T\xC3\xAD" "a"), "3414556677");
     uint16 next_idx[2] = { 0, 0 };      /* cada SIM numera sus registros: los indices se repiten entre SIM */
-    for (int i = 0; i < 260; i++) {
+    for (int i = 0; i < ((seed & 3u) == 3u ? 1100 : 260); i++) {
         char t[64]; snprintf(t, sizeof(t), "historia%d", g_serial++);
         HostSmsSpec s = { k_nums[rnd(NNUMS)], (uint8)(1u + rnd(3)), 0, (uint8)rnd(2), host_now() - 86400u * rnd(40) - rnd(80000), t };
         if (s.box != 1 && s.num[0] >= 'A') s.box = 1;

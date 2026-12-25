@@ -19,7 +19,7 @@ from vd_servidor.motores import Cadena, Cortacircuitos, MotorHTTP, MotorLocal
 from vd_servidor.servidor import Servidor
 
 IDLE, GRABANDO, ENVIANDO, TRANSCRIBIENDO, LISTO, ERROR = range(6)
-E_RED, E_SERVIDOR, E_SIN_VOZ, E_MIC, E_CLAVE, E_LLENO = range(1, 7)
+E_RED, E_SERVIDOR, E_SIN_VOZ, E_MIC, E_CLAVE, E_LLENO, E_PERDIDO = range(1, 8)
 BIEN = "¿Llegás a las 8? Yo salgo ahora."
 
 
@@ -181,6 +181,16 @@ class Red(unittest.IsolatedAsyncioTestCase):
             async with Proxy(s.puerto, *[{"rechazar": 1}] * 5, {}) as p:   # sin red: transcribe lo que entro
                 r = await dictar(x, p.mio, ring=6000, factor=20)
             self.assertEqual((r["estado"], r["error"], r["bytes"]), (LISTO, E_LLENO, 6000))
+
+    async def test_otro_servidor_sin_el_principio(self):
+        """El telefono ya solto lo confirmado y el servidor nuevo no lo tiene: avisa que hay que repetir, en
+        vez de insistir para siempre."""
+        x = voz_falsa(3.0)
+        async with MotorFalso(("ok", "no")) as f1, MotorFalso(("ok", "no")) as f2, Arnes(http(f1)) as a, Arnes(http(f2)) as b:
+            async with Proxy(a.puerto, {"cortar_sube": 15000}, *[{"rechazar": 1}] * 40) as p:
+                r = await dictar(x, p.mio, b.puerto, ring=6000, factor=8, plazo_ms=60000, reintentos=3)
+            self.assertEqual((r["estado"], r["error"]), (ERROR, E_PERDIDO), r)
+            self.assertEqual((len(f1.pedidos), len(f2.pedidos)), (0, 0))
 
     async def test_tope_de_tiempo_y_cancelar(self):
         async with MotorFalso(("ok", BIEN)) as f, Arnes(http(f)) as s:
