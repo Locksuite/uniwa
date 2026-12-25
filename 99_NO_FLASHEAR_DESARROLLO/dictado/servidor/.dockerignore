@@ -1,0 +1,4 @@
+*
+!vd_servidor
+!requirements*.txt
+**/__pycache__

@@ -1,5 +1,7 @@
 # GUÍA MAESTRA DE INGENIERÍA DE ROMS — UNIWA V2000 (UMS9117 / MOCOR 20A)
 
+> **Documento histórico**, del 11 y 15/12/2026. Compara las ROM de esa fecha; "nuestra ROM local" es la FOX_S30, no la V3. Desde entonces se encontró que V09 y las G3 llevan un módulo oculto que arma pedidos con el IMSI (Archivo Maestro, 26.1): sirven para estudiar, no como base. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 > **Propósito**: Manual técnico exhaustivo derivado de la comparación binaria, desensamblado ARM/Thumb-2, extracción visual y emulación viva en Unicorn ARM Cortex-A7 de **12 firmwares `.pac`** del UNIWA V2000: 2 ROMs Stock del fabricante (**V05** y **V09**), 8 variantes comunitarias a través de 3 generaciones (**Gen 1**, **Gen 1 con parches**, **Gen 2**, **Gen 3**, en sabores *Full/Pública*, *Kosher/Sin SMS-Radio* y *Vaada*), y nuestras 2 ROMs locales ([CT16S_V2000_B28B_FOX_S30.pac](file:///c:/V2000/01_FLASHEAR_AQUI/CT16S_V2000_B28B_FOX_S30.pac) y [CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac](file:///c:/V2000/05_ROM_LISTA_PARA_FLASHEAR/CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac)).
 >
 > **Etiquetas de evidencia empleadas en todo este documento**:
@@ -65,7 +67,7 @@ Comparativa completa registrada en [02_v05_vs_v09.txt](file:///c:/V2000/99_NO_FL
 | `KernelImg` | 12,603,760 B | 12,603,296 B | `-464 B` | Fecha compilación `10-22-2025 15:38:13 -> 05-20-2026 12:02:19` (`V05 -> V09`). `mem_size` desplazado `+12 B` (`0x814ce994`); ambos marcan `0x03000000` (`48 MiB`) |
 | `NV` | 717,624 B | 717,624 B | `0 B` | Solo cambian 4 B de timestamp inicial (`0x00..0x03`) + **1 byte en `0x021447` (`0x00 -> 0x07`)** dentro del ítem NV **`0x0195` (405)** longitud `112 B` en offset `+59` |
 | `MMIRes` | 11,598,348 B | 11,712,468 B | `+114,120 B` | Se añaden módulos hasta **47** (`mod[47]` @ `0xb23f84`, `96 B`), `mod[1]` crece `+55,776 B`, tabla `lang` (`724 -> 748 B`) agrega `26:Norwegian` (31 idiomas), **MCC 722 (Argentina)** conserva 26 APNs desplazados a `0x349aa6..` |
-| `UserImg` | 13,776,576 B | 13,922,048 B | `+145,472 B` | `DHTB[0x30]`: `0xd234c0 -> 0xd46d00`. Agrega componentes de plataforma (`holosys_sprd.c` / `holoutil_sprd.c`, `DTMF_TONE_Ext_Stop`), `1,849 -> 1,852` veneers ARM32 |
+| `UserImg` | 13,776,576 B | 13,922,048 B | `+145,472 B` | `DHTB[0x30]`: `0xd234c0 -> 0xd46d00`. Agrega `DTMF_TONE_Ext_Stop` y **`holosys_sprd.c` / `holoutil_sprd.c`, un módulo oculto que arma pedidos a internet con el identificador de la SIM** (sección 26.1 del Archivo Maestro), `1,849 -> 1,852` veneers ARM32 |
 
 > [!IMPORTANT]
 > **Regla crítica de emparejamiento al flashear**: **Nunca** mezclar `KernelImg` de V05 con `UserImg` de V09 (ni viceversa). Aunque los `1,772/1,849` veneers ARM32 (`0x8809xxxx -> 0x880a1xxx`) apuntan a kernel, las direcciones globales compartidas de RAM (`mem_size` +12 B, `MMISMS_ORDER_LIST` `0x81ACE798 -> 0x81acbb84`) se desplazan entre V05 y V09. Toda modificación que porte código entre V05 y V09 debe traducir direcciones usando `02_api_map_v05_v09.json`.
@@ -460,7 +462,7 @@ Tras auditar, desensamblar y compilar en entorno aislado la copia local de `ASDF
 | `GUISTR_STYLE_Init` | `0x8837814c` | `0x8833c680` | `(style, align, font_px, color565)` |
 | `GUISTR_LineBreak` | `0x885eb746` | `0x880b7202` | Salto de palabra nativo sobre `GUISTR_STYLE_T` |
 | `MMIDEFAULT_TurnOnBackLight` | `0x88aa9f8c` | `0x885f449c` | Enciende retroiluminación |
-| `MMIDEFAULT_AllowTurnOffBackLight` | `0x88aa9fde` | `0x885f44ee` | `0` impide apagado (lectura/juego); **obligatorio restaurar `1` en `MSG_CLOSE_WINDOW`/`MSG_LOSE_FOCUS`** |
+| `MMIDEFAULT_AllowTurnOffBackLight` | `0x88aaaa5e` (corregida: `0x88aa9fde` solo llama a dos funciones vacías) | sin verificar (`0x885f44ee` es la equivalente de la vieja) | `0` impide apagado (lectura/juego); **obligatorio restaurar `1` en `MSG_CLOSE_WINDOW`/`MSG_LOSE_FOCUS`** |
 | `GUIWIN_SetTitleDisplay` | `0x885b3620` | `0x88b4a60c` | En V09 hace `b.w 0x88b6c1cc`; `r0` debe ser `MMI_WIN_ID_T` |
 | `GUIWIN_SetSoftkeyDisplay` | `0x885b3652` | `0x88b4a610` | En V09 hace `b.w 0x88b6c1fe`; `r0` debe ser `MMI_WIN_ID_T` |
 | `GUIWIN_SetStbState` | `0x885b36ae` | `0x88b4a670` | En V09 hace `b.w 0x88b6c25a`; `r0` debe ser `MMI_WIN_ID_T` |

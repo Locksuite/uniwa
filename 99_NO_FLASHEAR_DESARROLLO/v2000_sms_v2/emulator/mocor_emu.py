@@ -62,8 +62,8 @@ from .symbols import (
     format_fault_report,
 )
 
-ROOT = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2")
-STOCK_DIR = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b")
+ROOT = Path(__file__).resolve().parents[1]
+STOCK_DIR = ROOT.parent / "scratch" / "fw_b28b"
 OUT_DIR = ROOT / "out"
 DEFAULT_USER_IMG = OUT_DIR / "EXEC_USER_IMAGE.bin"
 DEFAULT_ELF_PATH = OUT_DIR / "sms_v2.elf"
@@ -468,6 +468,7 @@ class MocorEmu:
         # Runtime state
         self.heap_ptr = HEAP_BASE
         self.max_alloc = 0
+        self.alloc_ex_calls: list[tuple[int, int]] = []  # (tamano, pool) de SCI_MallocEx
         self.live_allocs: dict[int, int] = {}
         self.freed_allocs: dict[int, tuple[int, int]] = {}  # ptr -> (size, hook_id)
         self.peak_stack_bytes = 0
@@ -579,6 +580,8 @@ class MocorEmu:
         font_path = r"C:\Windows\Fonts\segoeui.ttf"
         if not os.path.exists(font_path):
             font_path = r"C:\Windows\Fonts\arial.ttf"
+        if not os.path.exists(font_path):
+            font_path = "DejaVuSans.ttf"
         for sz in range(8, 36):
             try:
                 cache[sz] = ImageFont.truetype(font_path, sz)
@@ -690,12 +693,12 @@ class MocorEmu:
         self.uc.mem_write(a, s.encode("latin1", "replace") + b"\x00")
 
     # ---- Guarded Heap (Redzones + UAF) ----
-    def alloc(self, size: int) -> int:
-        if size > 160000:
+    def alloc(self, size: int, limit: int = 160000) -> int:
+        if size > limit:
             raise MocorHeapError(
                 "HEAP_BLOAT",
                 f"SCI_ALLOCA too huge ({size} B)",
-                report=format_fault_report(self, "HEAP_BLOAT", f"Requested {size} B > 160,000 B"),
+                report=format_fault_report(self, "HEAP_BLOAT", f"Requested {size} B > {limit} B"),
             )
         if size > self.max_alloc:
             self.max_alloc = size
@@ -999,8 +1002,15 @@ class MocorEmu:
         r3 = uc.reg_read(UC_ARM_REG_R3)
         sp = uc.reg_read(UC_ARM_REG_SP)
 
-        if name in ("SCI_ALLOCA", "SCI_ALLOC", "SCI_ALLOCA_EX"):
+        if name in ("SCI_ALLOCA", "SCI_ALLOC"):
             return self._ret(self.alloc(r0))
+        elif name == "SCI_ALLOCA_EX":
+            # Kernel 0x810E339C (SCI_MallocEx): r1 = pool; otro valor => SCI_Assert "Allocate type error!"
+            if r1 not in (0x22222222, 0x33333333, 0x44444444):
+                self._abort_fault(MocorAssertionError, "SCI_ASSERT", f"SCI_MallocEx: Allocate type error! pool=0x{r1:08x}", pc=even)
+                return
+            self.alloc_ex_calls.append((r0, r1))
+            return self._ret(self.alloc(r0, limit=262144 if r1 == 0x44444444 else 65536))
         elif name == "SCI_FREE":
             self.free(r0)
             return self._ret(0)

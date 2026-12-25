@@ -13,6 +13,8 @@
 >
 > **REGLA OBLIGATORIA DE CONTINUIDAD ENTRE SESIONES**: Al **finalizar cualquier sesión de trabajo**, el asistente o desarrollador **DEBE actualizar siempre este archivo (`ARCHIVO_MAESTRO_V2000.md`)** registrando los cambios realizados, nuevas direcciones verificadas, parches aplicados, resultados de pruebas/emulación, hashes de compilación y próximos pasos, para que al iniciar una nueva sesión con `"lee el archivo maestro"` exista contexto completo y exacto sin re-auditar desde cero.
 
+> **POR DÓNDE EMPEZAR (al día el 2026-12-25)**: la versión vigente es la **ROM V3 sobre Stock V05**, en la **sección 26**. Se prueba con `PLAN_ROM_V3.md` y se retoma con `PROMPT_PARA_CONTINUAR_V2000.md`. Las secciones 1 a 7 describen el teléfono. Las 8 a 25 son la historia, en orden: sus `.pac`, hashes y "próximos pasos" ya no valen, y donde contradigan a la 26, vale la 26. **La V3 todavía no corrió en ningún teléfono.**
+
 ---
 
 ## 1. Resumen Ejecutivo y Desmentido de Mitos
@@ -52,7 +54,7 @@ Nuestra auditoría binaria directa refuta dos afirmaciones del PDF de terceros i
 ### 2.2 Backups `03_MI_BACKUP_CELULAR` vs particiones FDL2 y margen libre exacto `[VERIFICADO EN BINARIO]`
 ResearchDownload (`ReadFlash` por COM11) leyó longitudes fijas conservadoras en lugar del fin físico de partición:
 - `kernel_COM11.bin`: 12.5 MiB (`13,107,200 B`).
-- `userimg_COM11.bin`: **13.5 MiB (`14,155,776 B`)** -> comparado contra Stock V05 (`13,776,576 B` = `0xd236c0`), deja **`379,200 B` (`370.3 KiB`) libres dentro de la ventana conservadora** y **`3,000,640 B` (`2,930.3 KiB`) hasta el límite real FDL2 de 16 MiB** (`16,777,216 B`). *(Nota: V09 llega a `16,773,120 B`, probando en binario que ResearchDownload/FDL2 acepta ~16 MiB en `USER_IMG`)*.
+- `userimg_COM11.bin`: **13.5 MiB (`14,155,776 B`)** -> comparado contra Stock V05 (`13,776,576 B` = `0xd236c0`), deja **`379,200 B` (`370.3 KiB`) libres dentro de la ventana conservadora** y **`3,000,640 B` (`2,930.3 KiB`) hasta el límite real FDL2 de 16 MiB** (`16,777,216 B`). *(Nota: las G1 a G3, hechas sobre V09, llegan a `16,773,120 B`, probando que ResearchDownload/FDL2 acepta ~16 MiB en `USER_IMG`. El Stock V09 mide `13,922,048 B`)*.
 - `mmires_COM11.bin`: **12.0 MiB (`12,582,912 B`)** -> comparado contra Stock V05 (`11,598,348 B` = `0xb0fa0c`), deja **`984,564 B` (`961.5 KiB`) libres dentro de 12 MiB** y **`13,567,476 B` (`12.94 MiB`) libres hasta el límite real FDL2 de 24 MiB** (`25,165,824 B`).
 - **ALERTA CRÍTICA SOBRE NV DE BACKUP**: El archivo `nv_imei_cali_COM11.bin` (256 KB) **está truncado a mitad del item NV `0x9c4`** `[VERIFICADO EN BINARIO]`. En cambio, **`nv_full_COM11.bin` (768 KB)** está íntegro y completo `[VERIFICADO EN BINARIO]`. Para restaurar calibración o IMEI en caso de desastre, **usar exclusivamente `nv_full_COM11.bin`**, nunca `nv_imei_cali_COM11.bin`.
 
@@ -79,9 +81,9 @@ ResearchDownload (`ReadFlash` por COM11) leyó longitudes fijas conservadoras en
 | 4 | **Grupos y tonos por contacto** | Sí | 17 grupos (`0xCB50+grp`, 68B c/u) `[VERIFICADO EN BINARIO]` | Igual a stock | **Fácil** | Nativo disponible | **Ninguno** |
 | 5 | **Importar/Exportar Contactos `.vcf`** | Sí (vCard) | `mmivcard.c` presente en binario `[VERIFICADO EN BINARIO]` | Igual | **Fácil** | Hook menú/botón export/import a `E:\BACKUP\contacts.vcf` con `mmivcard` + `SFS` `[INFERIDO]` | **Bajo** |
 | 6 | **Mensajería Wi-Fi** | Nativo | **INEXISTENTE** (0 módulos Wi-Fi `.c`, sin chip HW) `[VERIFICADO EN BINARIO]` | Bloqueo PDP 4G | **IMPOSIBLE (HW)** | No existe radio Wi-Fi física ni driver en kernel `[VERIFICADO EN BINARIO]` | N/A |
-| 7 | **Mensajería ligera 4G (Telegram/Texto custom / Bridge WA)** | Sí (TLS 1.3 + HTTP/3) | Stack PDP + `sci_sock_socket` (`0x8832f532`) + `sci_sock_connect` (`0x8832fc56`) + `http_api.c` + `nghttp2` + **`MatrixSSL` TLS 1.2** (AES-GCM, SNI, ECDHE, ALPN `h2`). **Sin TLS 1.3 ni ChaCha20** `[VERIFICADO EN BINARIO]` | Bloqueada (kill-switch PDP `0x88b093fe`) | **Avanzada** (Telegram/Propia) / **Media-Riesgosa** (Bridge WA) | Abrir PDP + firewall en `sci_sock_connect`/`sci_async_gethostbyname` (`0x88ba6497`) solo a IP fija de VPS relay propio bajo TLS 1.2 AES-GCM + cliente C Thumb-2 (`~30–80 KB` + `E:\`) `[VERIFICADO EN BINARIO]` | **Medio-Alto** (batería/RAM; meta ban en bridge WA) |
+| 7 | **Mensajería ligera 4G (Telegram/Texto custom / Bridge WA)** | Sí (TLS 1.3 + HTTP/3) | Stack PDP + `sci_sock_socket` (`0x8832f532`) + `sci_sock_connect` (`0x8832f885`) + `http_api.c` + `nghttp2` + **`MatrixSSL` TLS 1.2** (AES-GCM, SNI, ECDHE, ALPN `h2`). **Sin TLS 1.3 ni ChaCha20** `[VERIFICADO EN BINARIO]` | Bloqueada (kill-switch PDP `0x88b093fe`) | **Avanzada** (Telegram/Propia) / **Media-Riesgosa** (Bridge WA) | Abrir PDP + firewall en `sci_sock_connect`/`sci_async_gethostbyname` (`0x88ba60bd`) solo a IP fija de VPS relay propio bajo TLS 1.2 AES-GCM + cliente C Thumb-2 (`~30–80 KB` + `E:\`) `[VERIFICADO EN BINARIO]` | **Medio-Alto** (batería/RAM; meta ban en bridge WA) |
 | 8 | **Llamadas por Internet: WhatsApp / Meet / Skype** | Nativo (WebRTC/Opus/TLS 1.3) | Skype cerrado **5-may-2025** `[FUENTE EXTERNA]`. WhatsApp/Meet usan WebRTC/Noise/OAuth/Opus/TLS 1.3 inexistentes; BT `rdabt_hfp.c` solo tiene `HFG/HFP-AG` (38 funcs) y **0 `HFP-HF`** `[VERIFICADO EN BINARIO]` | No | **IMPOSIBLE (Protocolo + HW BT)** | Ningún bridge (`whatsmeow`/`mautrix`/`baileys`) soporta llamadas WA; ni el Android puede usar el V2000 como manos libres BT (`AG ↔ AG`). Solo avisos de llamada en texto `[VERIFICADO EN BINARIO]` | N/A |
-| 9 | **Llamadas VoIP por Datos 4G (`V2000 <-> Android` App Propia / SIP)** | Nativo (Apps SIP/VoIP) | Perfiles **`HandsetVOIP1..4` / `HandsfreeVOIP1..2` / `Headset4PVOIP1`**, `ARMVB_Record_RegRecCallback` (`0x8802988c`), `ARMVB_Play` (`0x88029264`), `amr_enc` / `PCMU`, UDP (`udp_open`) + VFP activo (`0x80a06280`) `[VERIFICADO EN BINARIO]` | No (bloqueo PDP) | **Avanzada** | Cliente VoIP C en V2000 <-> VPS (Asterisk/relay UDP o TLS) <-> App Android propia / SIP (Linphone) usando **AMR-NB (`~1.5 KB/s`)**. Requiere validar full-duplex AEC en HW real `[NO VERIFICADO EN HARDWARE]`; plan B Push-to-Talk | **Medio-Alto** (eco/CGNAT/batería) |
+| 9 | **Llamadas VoIP por Datos 4G (`V2000 <-> Android` App Propia / SIP)** | Nativo (Apps SIP/VoIP) | Perfiles **`HandsetVOIP1..4` / `HandsfreeVOIP1..2` / `Headset4PVOIP1`**, `ARMVB_Record_RegRecCallback` (`0x8802955d`), `AUDIO_Play` (`0x8835142c`, veneer ARM), `amr_enc` / `PCMU`, UDP (`udp_open`) + VFP activo (`0x80a06280`) `[VERIFICADO EN BINARIO]` | No (bloqueo PDP) | **Avanzada** | Cliente VoIP C en V2000 <-> VPS (Asterisk/relay UDP o TLS) <-> App Android propia / SIP (Linphone) usando **AMR-NB (`~1.5 KB/s`)**. Requiere validar full-duplex AEC en HW real `[NO VERIFICADO EN HARDWARE]`; plan B Push-to-Talk | **Medio-Alto** (eco/CGNAT/batería) |
 | 10 | **Mensajería Bluetooth P2P (Chat sin SIM/Internet)** | Posible (Apps) | **BT 5.0 Classic BR/EDR con SPP activo** (`rdabt_spp_connect_ind_cb` `0x88a96f44`) y OBEX/OPP `[VERIFICADO EN BINARIO]` | Disponible | **Media-Avanzada** | Canal RFCOMM SPP entre dos UNIWA V2000 (alcance ~10–30 m sin antenas ni datos) o envío de notas/archivos `[VERIFICADO EN BINARIO]` | **Bajo** |
 | 11 | **Puente Bluetooth <-> Smartphone Android (Espejo Notif. / BT STT)** | N/A (es el puente) | BT Classic **SPP** (`BT_SppReadData` + OPP); **sin `HFP-HF`** `[VERIFICADO EN BINARIO]` | Disponible | **Media-Avanzada** | App compañera Android (`NotificationListenerService`) conectada <10 m por BT SPP: espejo de alertas/respuestas rápidas de texto (0% baneo Meta, sin historial ni audio) + proxy dictado BT `[VERIFICADO EN BINARIO]` | **Bajo** |
 | 12 | **BLE / Beacons / Smartwatches** | Nativo | Strings BLE (`ble_discover_all_primary_service`) **sin código/xrefs (0)** `[VERIFICADO EN BINARIO]` | No | **Muy difícil / Imposible** | Solo BR/EDR está enlazado; requiere usar BT Classic SPP `[VERIFICADO EN BINARIO]` | **Alto** |
@@ -219,8 +221,8 @@ Nuestra comparación byte a byte entre `EXEC_USER_IMAGE.bin` Stock V05 (`u5`) y 
 Aunque WhatsApp/Meet están cerrados, el hardware y el RTOS del V2000 **SÍ contienen las piezas internas para construir un sistema VoIP propio ligero `V2000 <-> Android`** `[VERIFICADO EN BINARIO]`:
 1. **Motores y perfiles encontrados en binario**:
    - **Perfiles de audio VoIP dedicados** ya definidos tanto en User (`0x88d15324..90`) como en Kernel (`0x8159398c..a18`): `HandsetVOIP1..4` (auricular oído), `HandsfreeVOIP1..2` (altavoz), `Headset4PVOIP1` / `Headset3PVOIP1` (auriculares cableados) y `BTHSD8KVOIP` / `BTHSD16KVOIP` `[VERIFICADO EN BINARIO]`.
-   - **Captura y reproducción PCM/AMR en User**: `ARMVB_Record_RegRecCallback` (`0x8802988c`), `ARMVB_Play` (`0x88029264`), `AMR_ENC` / `amr_encode_open` (47 referencias `amr_enc`) y `PCMU` (G.711) `[VERIFICADO EN BINARIO]`.
-   - **Red UDP/TCP y FPU**: Pila `tcpip` (1,323 strings en `u5`), `udp_open`, `sci_sock_socket` (`0x8832f532`), `sci_sock_connect` (`0x8832fc56`), más **VFP hardware habilitado en ARM** (`CPACR` en `0x80a06280`, `FPEXC` en `0x80a06288`) `[VERIFICADO EN BINARIO]`.
+   - **Captura y reproducción PCM/AMR en User**: `ARMVB_Record_RegRecCallback` (`0x8802955d`), `AUDIO_Play` (`0x8835142c`, veneer ARM), `AMR_ENC` / `amr_encode_open` (47 referencias `amr_enc`) y `PCMU` (G.711) `[VERIFICADO EN BINARIO]`.
+   - **Red UDP/TCP y FPU**: Pila `tcpip` (1,323 strings en `u5`), `udp_open`, `sci_sock_socket` (`0x8832f532`), `sci_sock_connect` (`0x8832f885`), más **VFP hardware habilitado en ARM** (`CPACR` en `0x80a06280`, `FPEXC` en `0x80a06288`) `[VERIFICADO EN BINARIO]`.
 2. **Arquitectura recomendada (`V2000 <-> VPS/SIP <-> App Android`)**:
    - **En el VPS**: Servidor ligero **Asterisk / FreeSWITCH** (SIP/RTP estándar) o un **relay propio UDP/TLS 1.2** muy simple (`~1.5 KB/s` usando **AMR-NB 12.2 kbps** o `PCMU` 8 KB/s si sobra ancho de banda LTE).
    - **En el Android**: App estándar SIP compatible con AMR-NB / PCMU (ej. **Linphone** o **Zoiper**) o una app Android propia sencilla conectada al mismo relay.
@@ -284,7 +286,7 @@ Un agente auditor independiente verificó específicamente qué se puede constru
 #### 2) Comunicación con WhatsApp real en (B) y choque con `KOSHER_AR_V1`
 - **Cómo se vincula**: El bridge (`whatsmeow` / `mautrix-whatsapp`) se vincula vía QR o código de 8 dígitos desde un **smartphone Android/iOS con la app oficial de WhatsApp**. Si ese teléfono principal pasa **>14 días sin conexión**, Meta **desvincula automáticamente** al V2000 `[FUENTE EXTERNA]`.
 - **Privacidad (E2EE)**: El cifrado E2EE de WhatsApp **termina en tu VPS**, que descifra los mensajes/audios para convertirlos y re-cifrarlos por TLS 1.2 hacia el V2000.
-- **Choque obligatorio con `KOSHER_AR_V1` `[VERIFICADO EN BINARIO]`**: `custom_pdp_active_hook` (`0x88b093fe`) bloquea toda conexión excepto `"ims"` y `"sos"`. Para habilitar (B) o (D) en V2 sin reabrir Internet general, hay que habilitar el APN de datos bajo demanda **e implementar obligatoriamente un firewall whitelist en `sci_sock_connect` (`0x8832fc56`) y `sci_async_gethostbyname` (`0x88ba6497`)** que solo permita conectar a la IP/puerto de tu VPS.
+- **Choque obligatorio con `KOSHER_AR_V1` `[VERIFICADO EN BINARIO]`**: `custom_pdp_active_hook` (`0x88b093fe`) bloquea toda conexión excepto `"ims"` y `"sos"`. Para habilitar (B) o (D) en V2 sin reabrir Internet general, hay que habilitar el APN de datos bajo demanda **e implementar obligatoriamente un firewall whitelist en `sci_sock_connect` (`0x8832f885`) y `sci_async_gethostbyname` (`0x88ba60bd`)** que solo permita conectar a la IP/puerto de tu VPS.
 
 #### 3) Estabilidad diaria real (sin adornos)
 - **No esperes estabilidad tipo Android**:
@@ -408,11 +410,11 @@ Para evitar que un error lógico en un hook de arranque obligue a reflashear por
 | **Contactos (`MMIPB`)** | `MMIPB_ReadPhoneContact` / `Write` | `0x885a4000` / `0x885a411c` | Cap `1000` (`0x3e8`) en `0x885a4012` / `0x885a412a`; NV `0xCB61..0xCF48` (92 B) `[VERIFICADO EN BINARIO]` |
 | **RAM / VFP (Kernel)** | Tabla `mem_size` + pools heap | `0x814ce988` / `0x814cea08..0c` | 48 MiB (`0x03000000`), `dsp_reserve` `0x320000`, pools `0x753000`+`0x177000` (~17.4 MiB lib.) `[VERIFICADO EN BINARIO]` |
 | | Activación VFP Hardware (`CPACR`/`FPEXC`) | `0x80a06280` / `0x80a06288` | Float HW activo en Cortex-A7 (también `0x8160a680/88`); **0 NEON** `[VERIFICADO EN BINARIO]` |
-| **Audio / VoIP / Editor** | `ARMVB_Record_RegRecCallback` / `Play` | `0x8802988c` / `0x88029264` | Captura/reproducción PCM; perfiles `HandsetVOIP1..4` en `0x88d15324..90` (`K:0x8159398c..`) `[VERIFICADO EN BINARIO]` |
+| **Audio / VoIP / Editor** | `ARMVB_Record_RegRecCallback` / `Play` | `0x8802955d` / `AUDIO_Play 0x8835142c` | Captura/reproducción PCM; perfiles `HandsetVOIP1..4` en `0x88d15324..90` (`K:0x8159398c..`) `[VERIFICADO EN BINARIO]` |
 | | `mmisms_editsmswin.c` / `EDIT_SMS_WIN_ID` | `0x8861c3b8` / `0x8840c6da` | Ventana composición SMS para gancho botón central de dictado `[VERIFICADO EN BINARIO]` |
 | | `ctrltextedit.c` / `baseedit_ctrl_ptr` | `0x88625c60` / `0x880a9b5d` | Control de texto UTF-16 (`str_len`, `cursor.cur_pos` en `0x880a9b90`) `[VERIFICADO EN BINARIO]` |
 | **Red / TLS / BT** | `MMIAPIPDP_Active` / `sci_sock_socket` | `0x88b093fe` / `0x8832f532` | Thumb (9 / 13 callers) `[VERIFICADO EN BINARIO]` |
-| | `sci_sock_connect` / `async_gethostbyname` | `0x8832fc56` / `0x88ba6497` | Puntos para firewall whitelist IP/puerto sobre PDP `[VERIFICADO EN BINARIO]` |
+| | `sci_sock_connect` / `async_gethostbyname` | `0x8832f885` / `0x88ba60bd` | Puntos para firewall whitelist IP/puerto sobre PDP `[VERIFICADO EN BINARIO]` |
 | | `MatrixSSL` GCM / SNI / ALPN / SigAlg | `0x883e2818`, `0x88bc2a7a`, `0x88bc2ad2`, `0x88bc2b32` | TLS 1.2 máx; tabla cipher `0x8172fbb4` (0 Curve25519 / 0 ChaCha20) `[VERIFICADO EN BINARIO]` |
 | | `rdabt_spp_connect_ind_cb` / `rdabt_hfp.c` | `0x88a96f44` | BT Classic **SPP** activo; **solo `HFP-AG`** (38 `rdabt_hfg_*`, **0 `HFP-HF`**) `[VERIFICADO EN BINARIO]` |
 | **Recursos (`r5`)** | `sres0001`: `tres0001` / `logo` / `lang` / `cscs` | `0x140` / `0xb08234` / `0xb0aff0` / `0xb0b2c4` | Offsets dentro de `mmi_res_240X320.bin` (`11,598,348 B`) `[PROBADO EN EMULACIÓN]` |
@@ -989,3 +991,106 @@ Compilado en entorno aislado con `arm-none-eabi-gcc 14.2.1` (`-mcpu=cortex-a7 -m
 - **En ROM #1 (`UNIWA_V2000_G3_AR_ES.pac`, sin Java)**: Hay **`18` cuevas = `604,072 B` (`589.9 KiB`) libres**, incluyendo **`0x88E684A8..0x88EA2F00` (`240,216 B`)**, **`0x88EBdf84..0x88EE4000` (`155,772 B`)** y **`0x88D9FD08..0x88DAE000` (`58,104 B`)**. **Caben las 3 apps juntas** (corrigiendo antes el stack de `zim_reader` y los `#define` de `KEY_*`/`MSG_*`).
 - **En ROM #2 (`UNIWA_V2000_G3_AR_ES_JAR_LOCK.pac`, con Java + Control JAR + 1500 SMS)**: Quedan **`17` cuevas = `206,856 B` (`202.0 KiB`) libres** fragmentadas (`58,104 B` en `0x88D9FD08..0x88DAE000`, `20,136 B` en `0x88F24158..0x88F29000`, `17,464 B` en `0x88EFBFC8..0x88F00400`, `13,412 B` en `0x88FB4B9C..0x88FB8000`, etc.). **`games` (`38.5 KB`) sí cabe completo** reubicando su `linker.ld` en 3–4 cuevas libres (ej. `0x88D9FD08` + `0x88F24158`), o bien **`zim_reader` (`35.7 KB`)** tras corregir `load_bookmarks` y mover su `.cave_b` (`22.9 KB`) a `0x88D9FD08`; `epub_reader` (`87 KB`) requeriría fragmentarlo en ~4 cuevas o ir en ROM #1.
 - **Ingesta completada en el skill `mocor-v2000`**: Catálogo `mocor_abi_catalog.json` ampliado de **`130` -> `152` APIs verificadas en Stock V05** (+22 APIs `GUILCD_*`, `GUISTR_*`, `MMIDEFAULT_*`, `GUIWIN_*`, `MMI_GetLabelTextByLang`, `SFS_*Internal`, `SFS_Find*`, `MMISMS_AutoSig*`), +2 structs (`SFS_FIND_DATA_T`, `GUIMENU_GROUP_T`), actualización de `references/mocor_architecture.md` (Sección 8) y validación **`check_v2000.py` = PASS (`exit code 0`)**.
+
+## 25. Mensajes V3 sobre Stock V05: 1.500 SMS en Hilos, Diseño Nuevo y Dictado por Voz (`v2000_sms_v2`, rama `rom-mejorada-v3`, 2026-12-24)
+
+> **La sección 26 actualiza esta:** el `.pac` ya se generó contra el Stock V05 real, el pool de OrderList está verificado y el dictado por 4G está hecho.
+>
+> Estado: **compila y pasa todos los controles y el simulador; NO probado en hardware todavía.** No se generó `.pac` en este trabajo porque el Stock V05 (`02_BACKUP_STOCK_V05/`) no está en el repo (gitignore). No se tocaron `01_FLASHEAR_AQUI/`, `02_BACKUP_STOCK_V05/`, `03_MI_BACKUP_CELULAR/` ni `scratch/fw_b28b/`. No se aplicó el firewall PDP V5/V6.
+
+### 25.1 Problemas encontrados en el código anterior `[VERIFICADO EN CÓDIGO]`
+1. `build_v2000_sms_v2.py` compilaba **sin `-mno-unaligned-access`** (la misma causa del crash de la ROM #2, sección 23) y sin gates de pila.
+2. La ruta de 1.500 SMS de V05 **no tenía el fix del pool de `MMISMS_CreateOrderList`** (`211,200 B` desde el Static Byte Heap `0x22222222`, sección 20/21): riesgo de bootloop con la memoria llena.
+3. El índice de hilos cortaba en 800 SMS por bandeja y 64 conversaciones (no las más recientes), y el hilo cargaba los primeros 42 mensajes en orden de bandeja (entrada antes que enviados): en hilos largos se veían solo los recibidos y no los más nuevos.
+4. Lecturas negativas del RTC/borradores se repetían en flash en cada armado (1.470 lecturas EFS por refresco).
+5. "Ayer" se mostraba para mensajes de anteayer cerca de medianoche.
+
+### 25.2 Qué se cambió
+- **Build**: rutas portables (`V2000_ROOT`, `V2000_TOOLS`), `-mno-unaligned-access`, `-fstack-usage` por archivo, `--solo-payload`, y `payload_gates.py` (accesos desalineados, frames `<= 512 B`, cadena de llamadas `<= 1280 B` desde los `win_proc`/hooks).
+- **Fix OrderList fail-closed**: `locate_orderlist_pool()` busca `mov.w rX,#0x22222222` con la constante `120` cerca (verificado con Capstone) y lo cambia a `#0x44444444` **solo si hay exactamente 1 candidato**; si no, aborta. Override `--orderlist-va 0x...` (dirección V05 aún no verificada; la de V09 es `0x880AC6B8`) o `--sin-fix-orderlist`.
+- **Store v3** (`sms_v2_store.c`): índice único de hasta 1.760 SMS (1.500 ME + 200 SIM + 60), 200 conversaciones, tabla hash FNV-1a, una sola pasada por las 4 bandejas, nombre y vista previa en diferido (abrir la lista lee 5 SMS, no 1.500). Si hay más de 200 conversaciones, una pasada previa elige **las 200 con el mensaje más reciente** y la lista muestra "+N conversaciones sin mostrar". El hilo abre en una ventana de los 20 más nuevos, en orden cronológico real (entrada + enviados intercalados) y pagina hacia atrás sin límite.
+- **Hilo** (`sms_v2_ui_thread.c`): cache de altura por burbuja, separadores de día ("Hoy", "Ayer", "Lun 21/12"), aviso "N mensajes anteriores", barra de desplazamiento proporcional a todo el hilo, el foco no salta al llegar un SMS, envío optimista con la ventana llena.
+- **Lista** (`sms_v2_ui_list.c`): avatar con inicial y color, contador de no leídos, prefijo "Tú:" en enviados, vista previa cortada con "...".
+- **Dictado por voz** (`sms_v2_voice.c/.h`, ventana `0x003E0007`): "Dictar por voz" en Opciones del hilo y del redactor, y OK largo (`MSG_KEYLONG_WEB`). Pantalla con micrófono, vúmetro, estados y tiempo (máx. 30 s); el texto se inserta en la respuesta. **Backend por defecto `NONE`**: muestra una pantalla explicativa y no llama a ninguna API de audio. El reconocimiento offline en el equipo no es viable (sección 4.5); el backend real (`BT_SPP`, puente con app Android o servidor STT por 4G) queda bloqueado con `#error` hasta verificar en binario las APIs de audio/BT en `mocor_abi_catalog.json`.
+- Buffers de dibujo grandes pasados al runtime (heap) para bajar la cadena de pila de 1.392 B a 1.048 B.
+
+### 25.3 Verificación hecha (sin hardware)
+- **Compilación ARM** (clang 18 + ld.lld, mismas flags que GCC): `.data = 0`, `.bss = 0`, payload `104,260 B`, 0 accesos desalineados, peor frame `hebrew_cal_draw 456 B`, cadena más profunda `1048 B`. Falta repetir con `arm-none-eabi-gcc` en la PC.
+- **Simulador host** (`host_sim/`, `run_sim.sh`): corre la lógica real de `src/*.c` contra un SDK falso con 1.500 registros NV reales (GSM-7, UCS-2, multiparte UDH), agenda, envío y ventanas. **71/71 pruebas OK** con voz simulada y **69/69** con el backend real `NONE`; 0 escrituras sobre la barra de estado nativa, 0 liberaciones inválidas, pico de heap `~114 KB`. Capturas en `04_DOCUMENTACION/capturas_mensajes_v3/`.
+
+### 25.4 Pendiente para hardware
+> Los puntos 1, 2 y 4 están hechos (sección 26). El 3 sigue pendiente, en `PLAN_ROM_V3.md`.
+
+1. Ubicar y verificar en V05 la instrucción del pool de OrderList (o confirmar el candidato único del script) antes de flashear con la memoria llena.
+2. Generar el `.pac` en la PC (`python build_v2000_sms_v2.py`), repetir los gates con GCC y correr `verify_emulation_v2.py` con el Stock V05.
+3. Probar en el equipo: abrir la lista con 1.500 SMS (tiempo), hilo largo, recibir mientras se lee, enviar con la memoria llena, borrar conversación, IDs de ventana `0x003E0007` sin colisión.
+4. Dictado real: elegir puente (app Android por Bluetooth o servidor por 4G) y verificar las APIs en binario.
+
+## 26. ROM V3 completa sobre Stock V05: base elegida, errores corregidos y dictado por 4G (`rom-mejorada-v3`, 2026-12-25)
+
+> Estado: `.pac` generado y verificado por software. **NO probado en ningún teléfono.** El plan de pruebas en el equipo está en `PLAN_ROM_V3.md`.
+
+### 26.1 Por qué la base es V05
+| | V05 (10/2025) | V09 (05/2026) y las G3 hechas sobre ella |
+|---|---|---|
+| Código de kernel / user en común | — | 98,6 % / 96,1 % de las funciones `[VERIFICADO EN BINARIO]` |
+| Qué agrega V09 | — | Más chips NAND en FDL2/BOOT, noruego, y el módulo `holosys_sprd.c` / `holoutil_sprd.c`. No encontramos ningún arreglo identificable |
+| Módulo oculto | No está `[VERIFICADO EN BINARIO]` | Está en Stock V09, G3_AR_ES y G3_AR_ES_JAR_LOCK `[VERIFICADO EN BINARIO]` |
+
+**El módulo oculto.** Se inicia desde el arranque de la MMI (`0x882d7d24` → `0x885ec30a` en V09, que a los 5 s llama a `0x885ec230`). Lleva la plantilla `cid=%d&imsi=%s&uuid=%s&%s=%d`, rutas `/cgdm/`, códigos de teclado que ningún manual menciona (`*#50141131#`) y los nombres de sus servidores partidos y en base64 para que no se vean. Arma un pedido con el **IMSI**, que identifica a la SIM. `[VERIFICADO EN BINARIO: está y se inicia]` `[NO VERIFICADO: cuándo llama, qué contestan y qué hace con la respuesta. No se contactó a ningún servidor]`
+
+- **La ROM #2 (G3 con Java, secciones 20 a 23), que es la única confirmada en un teléfono, lleva ese módulo.**
+- **V05 no es "limpia" del todo.** Trae, igual que V09, un informe de venta de fábrica (`sales.c`): el arranque de la MMI (`0x88563a70` → `0x88aa9b28`) registra `0x88aa9ad6`; si el ítem `0x2A0000` vale 0, a los 5 s arma un `HTTP POST` a `/sales_statistics` con el IMSI y la antena. `[VERIFICADO EN BINARIO: está y se registra]` Parece mandarse una sola vez y rearmarse al borrar la NV de usuario `[INFERIDO]`. No se tocó. La diferencia entre las dos bases es entonces un informe contra dos, y que el de V09 está escondido a propósito.
+- En contra de V05: todas las builds anteriores de Mensajes V2 sobre V05 fallaron en el equipo. Las causas conocidas (ABI, accesos desalineados) están corregidas, pero la V3 todavía no corrió en uno. Y un teléfono con una NAND que solo soporte V09 **no debe** recibir FDL2/BOOT de V05: el de este proyecto vino con V05 de fábrica.
+
+### 26.2 Errores corregidos
+- **OrderList verificado en V05**: `MMISMS_CreateOrderList` = `0x88B3C52E`, instrucción `0x88B3C56C` (`4ff02231` → `4ff04431`): los 211.200 B pasan del heap estático (940.032 B) al dinámico. KOSHER_AR_V1, FOX_S30, FOX_S30_HEB y G3_AR_ES no tienen este cambio. `[VERIFICADO EN BINARIO]` Que esa falta explique apagados es `[INFERIDO]`.
+- **Borrado de SMS de Stock** (`0x880B61E0`): leía la tabla de carpetas con el formato viejo de 200 mensajes. Parche nuevo.
+- **La build completa moría siempre** con `NameError: nokia_theme_res`. Ahora termina y exige el SHA-256 del Stock V05.
+- **Mensajes**: más de 40 errores, cada uno con su prueba en `host_sim/sim_regress.c`. Los peores de la primera tanda: después de "Leer" un aviso la respuesta podía ir a otro contacto; se borraba por posición y no por mensaje; un borrador largo se cortaba; "Reintentar" en un mensaje recibido se lo mandaba de vuelta a quien lo escribió.
+- **Los que encontró una revisión independiente**, y que el simulador viejo no podía ver porque era más bueno que el Stock:
+  - Cada cambio de estado de un SMS deja una confirmación en la cola de la tarea de pantalla, de 500 lugares; llena, el teléfono se reinicia. Borrar o marcar conversaciones grandes ahora va en tandas de 40 con pantalla de avance (`JOB_VENTANA`, gancho en `0x885e8094`).
+  - Los SMS borrados quedaban en la lista de Stock hasta reiniciar, y al llegar a 1.760 los nuevos no aparecían. Ahora se sacan con `0x88b3c388`, y el cambio a leído usa `0x88b3cd92`.
+  - La SIM de un SMS está en los bits 12 a 14 del estado, también en los guardados en la SIM; 18 a 20 son la carpeta.
+  - Los datos de SMS largo del nodo están en `+0` (referencia), `+2` (total) y `+3` (parte), no en `+0x5a`. Stock encadena de a 6 partes. Si falta una, se avisa en el lugar.
+  - Reintentar usaba una opción de Stock que reenvía otro texto. Los borradores se perdían al apagar: ahora van en NV `0xC9E4..0xC9F5`.
+  - El primer arranque borraba las marcas de "bloqueado" y de carpeta de los 200 SMS de Stock: ahora las convierte.
+  - **Enviados y fallidos estaban al revés** en `v2000_sdk.h` desde la primera V2: en la lista de Stock el estado 5 es enviado y el 6 es fallido (tabla `0x88b3c4b6`). Un fallido se mostraba como enviado, y al revés. `lista_real.py` lo prueba contra el código nativo.
+  - Stock reintenta un envío 3 veces por su cuenta (`0x81ad224c`, `op[1]` = lo que queda): recién cuando no queda ninguna se avisa que falló. Pero solo reintenta con la operación en estado 3 (`+0x1504`), y a un SMS que esperó su turno detrás de otro lo manda dejándolo en 2: no reintentaba ni avisaba. El gancho lo pone en 3, igual que hace Stock con el que no espera (`0x88b402b8`). Un SMS entrante con la hora atrasada se pasaba por alto: ahora el nuevo se busca comparando con los que ya estaban, no por fecha.
+  - Los informes de entrega se guardan con estado NV 8 (leído) y 9 (sin leer), no con 1 y 2 de los recibidos.
+  - `sci_gethostbyname_ext` (`0x8832f2bc`) congela el teléfono hasta 10 s: se usa la consulta de una vuelta `0x882de9a0`. La función de la luz es `0x88aaaa5e`; `0x88aa9fde` solo llama a dos funciones vacías.
+- **Documentación**: `0x8832FC56`, `0x88BA6497`, `0x8802988C` y `0x88029264` figuraban como funciones y son **cadenas de texto**. Llamarlas cuelga el teléfono. Están en `forbidden_apis`.
+
+### 26.3 Dictado por 4G
+El V2000 no puede transcribir solo. Graba, cifra y manda la voz a un servidor propio, que prueba varios motores en orden y termina en uno local sin cuotas. Carpeta `99_NO_FLASHEAR_DESARROLLO/dictado/` (`LEEME.md` para instalar, `PROTOCOLO.md` para el detalle).
+
+- **Se activa con un SMS** (`DICTADO1 servidor:puerto CLAVE`) que arma el servidor: abrirlo, Opciones, "Activar dictado". La ROM no lleva claves y no hay que regrabarla para cambiar de servidor. Quien tenga dos servidores pone las dos direcciones en el mismo SMS. Se guarda en el ítem NV `0xC9D0` (libre: SMS `0xC380..0xC95B`, agenda `0xCB50..0xCF48`). Sin configurar no se llama a ninguna API de audio ni de red.
+- **Micrófono**: `NULL_CODEC` + `ARMVB_RECORD`, la vía del grabador de video nativo, a 16 kHz (`obj+0x238`). El aviso corre en interrupción cada 10 ms y solo copia.
+- **Red**: `MMIAPIPDP_Active` con el APN del perfil elegido, sockets sin bloqueo, reintentos, cambio de SIM y reactivación de datos. Se manda mientras se habla; hasta 60 s de voz esperan en memoria sin señal.
+- **Pantallas**: `capturas_mensajes_v3/dictado_*.png`.
+- **Si algo tapa la pantalla** (llamada, alarma), suelta el micrófono en el acto y escribe lo que se dijo.
+- APIs y firmas en `mocor_abi_catalog.json`, categoría `dictado_4g`.
+
+### 26.4 Verificación hecha
+| Prueba | Qué corre de verdad | Resultado |
+|---|---|---|
+| `host_sim/run_sim.sh` | La lógica de Mensajes, SDK simulado que copia los límites del Stock, 1.500 SMS | 14.240 comprobaciones y 24 recorridos al azar de 3.000 pasos, 0 fallas |
+| `dictado/pruebas/correr.py` | Cliente C, servidor real, cortes y fallas; Mensajes completo contra el servidor; el instalador | 104 pruebas, 0 fallas |
+| `dictado/verificacion/firmware_e2e.py` | **El payload ARM del `.pac`, el servicio de audio y el driver de grabación nativos y el pedido de datos nativo**, en Unicorn, contra el servidor real | 2 dictados seguidos y una cancelación: 40.000 muestras de 40.000 a 16 kHz, 0 accesos desalineados |
+| `dictado/verificacion/lista_real.py` | **Marcar leído y borrar, compilados para el chip, contra la lista de SMS nativa** (crear, insertar, sacar y mover son código de Stock) | Hasta 1.350 SMS: enlaces, contadores, lugares libres y pedidos al módem exactos; nunca más de 42 confirmaciones juntas. También enviados y fallidos, informes de entrega, reintentos de Stock y SMS con hora atrasada |
+| `verify_emulation_v2.py`, `check_v2000.py` | ABI, pantallas, parches, invariantes del repo | PASAN |
+| Contenido del `.pac` | Comparado con el Stock V05 | Solo cambian `EXEC_USER_IMAGE.bin` y `mmi_res_240X320.bin`; los otros 25 componentes son idénticos |
+
+**Lo que ninguna de estas pruebas dice:** si arranca en el equipo, la calidad real del micrófono a 16 kHz, el 4G real y el APN de la SIM, la memoria libre, la batería, y la precisión del dictado con voz de verdad.
+
+### 26.5 Archivos y cómo retomar
+| Archivo | Para qué |
+|---|---|
+| `04_DOCUMENTACION/PLAN_ROM_V3.md` | Grabar y probar, por etapas. Tiene el tamaño y el SHA-256 del `.pac` vigente |
+| `04_DOCUMENTACION/PROMPT_PARA_CONTINUAR_V2000.md` | Preparar la PC, armar, correr las pruebas y el prompt para otra IA |
+| `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md`, `PROTOCOLO.md` | Servidor de dictado, y cómo habla con el teléfono |
+| `.agents/skills/mocor-v2000/` | Reglas, guía de la lista de SMS (`mocor_architecture.md`, parte 5) y catálogo de direcciones |
+
+El `.pac` no está en el repositorio porque `.gitignore` excluye las ROM. Siguiendo `PROMPT_PARA_CONTINUAR_V2000.md` desde una copia limpia, con clang y lld 18.1.3, sale idéntico (mismo SHA-256). Con GCC u otra versión de clang el hash cambia: repetir las pruebas.
+
+**Próximos pasos:** 1) la etapa 1 del plan, en un V2000 que haya venido con V05; 2) el servidor de dictado y la medición de precisión; 3) mezclar el PR si la prueba sale bien.

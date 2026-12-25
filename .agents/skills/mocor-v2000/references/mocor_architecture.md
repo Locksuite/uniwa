@@ -10,10 +10,10 @@ Verified rules for C development in `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/`.
   - **ARM32 veneers** (`0x8809xxxx`, `sdk_DecodeSmsTpdu` `0x8835131c`): call **even** address (`0x8809e1fcu`).
 - RAM anchors:
   - `0x81AD05A0`: `MMISMS_RAM_NV17` (800 B: `[0..749]` 1500 nibbles, `[752..755]` `g_rt` zeroed on cold boot, `[756..799]` `SmsV2PersistNv` 44 B).
-  - `0x81ACE798`: `g_mmisms_order` (`+0xC4` unread head, `+0xC8` read head).
+  - `0x81ACE798`: `g_mmisms_order` (heads in section 5).
 
 ## 2. MMK Window & Control Lifecycle (Critical Bug Fixes)
-- **Window IDs**: NEVER use `0x00070F13..16` (`MMI_GetWinIdName` @ `0x885FA9B6` / `0x8843A602` does an OOB table read). Use module `0x003E`: `0x003E0001..0x003E0006` (SMS V2) or `0x003E0100..0x003E0FFF` (future apps).
+- **Window IDs**: NEVER use `0x00070F13..16` (`MMI_GetWinIdName` @ `0x885FA9B6` / `0x8843A602` does an OOB table read). Use module `0x003E`: `0x003E0001..0x003E0007` (SMS V2; `7` is the dictation window) or `0x003E0100..0x003E0FFF` (future apps).
 - **Default return from WinProc**: NEVER call a "default win handler" (`0x8835a992` is `MMK_DispatchWinMsg` -> infinite recursion -> stack overflow reboot). Always `return 0u;` for unhandled messages!
 - **Control handles (`MMK_CreateControl`)**:
   1. `MMK_CreateControl` returns **`IGUICTRL_T *`**, NOT `MMI_HANDLE_T`.
@@ -42,6 +42,12 @@ Verified rules for C development in `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/`.
 - `MMISMS_STATE_T` is `0x74` bytes (`116 B`): `preview_len` at `+0x3a`, `preview[14]` at `+0x3c`, `next_ptr` `+0x60`, `longsms_next` `+0x70`. Always validate linked pointers with `((uint32)p >> 28) == 8u`.
 - Enumerate Stock orders safely with `sdk_GetBoxCount(box)` + `sdk_GetOrderByBox(box, idx)` (`box 1..4`). SIM SMS bodies load asynchronously via `sdk_SMS_ReadByOrder` -> `MSG_SMSV2_READ_DONE` (`0x0107`).
 - Never call `SFS_CreateFile` during boot or `MSG_OPEN_WINDOW`.
+- **Order list at `0x81ACE798`** (verified in Unicorn with real Stock code, `dictado/verificacion/lista_real.py`): heads `+0xC4` just arrived, `+0xC8` unread (count `+0x28`), `+0xCC` read, `+0xD0` sent, `+0xD4` failed, `+0xD8` drafts; pool at `0x81ACE93C`.
+- **State = bits 3..6 of the flag at `+0xc`** (table `0x88b3c4b6`): `1` unread, `2` read, `3`/`4` unread/read delivery report, **`5` sent, `6` failed**, `7` draft. Our header had 5 and 6 swapped until V3. SIM is bits 12..14, folder bits 18..20.
+- **Long SMS**: `+0` u16 reference, `+2` total, `+3` part (from 1), chained by `longsms_next`, 6 parts per chain. If a part is missing, moving the first one moves the rest: ask for every status change before the first move.
+- **Change a state**: `UpdateSmsStatus`, then `0x88b3cd92` to move the node. **Delete**: status `0`, then `0x88b3c388` with the node. Editing only the flag corrupts the list. NV status: SMS `1` read / `2` unread, delivery report `8` / `9`.
+- **Sending**: current operation at `0x81ad224c`. Stock retries up to 3 times (`op[1]`), only while `op+0x1504 == 3`. Report a failure only after the last one.
+- **NV items used by V3**: `0xC9D0` dictation setup, `0xC9E4..0xC9F5` drafts.
 
 ## 6. Strict Typed Mini-SDK (`include/v2000_sdk_strict.h`)
 - Always include `v2000_sdk_strict.h` (via `sms_v2.h`) and call the `msdk_*` inline wrappers rather than raw `uint32`/`void *` casts:

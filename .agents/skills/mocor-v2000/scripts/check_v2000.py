@@ -15,6 +15,7 @@ import json
 import py_compile
 import re
 import struct
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +23,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parent.parent
 CATALOG_PATH = SKILL_DIR / "references" / "mocor_abi_catalog.json"
 
-V2000_ROOT = Path(r"C:\V2000")
+V2000_ROOT = Path(__file__).resolve().parents[4]
 SMS_DIR = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "v2000_sms_v2"
 STOCK_DIR = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "scratch" / "fw_b28b"
 STOCK_USER_IMG = STOCK_DIR / "EXEC_USER_IMAGE.bin"
@@ -37,8 +38,22 @@ OUT_MMI_RES = OUT_DIR / "mmi_res_240X320.bin"
 THEME_JSON = SMS_DIR / "theme_nokia.json"
 THEME_GEN_H = SMS_DIR / "include" / "sms_v2_theme_gen.h"
 THEME_SHEET = OUT_DIR / "preview_theme_sheet.png"
-GCC = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin" / "arm-none-eabi-gcc.exe"
-OBJDUMP = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin" / "arm-none-eabi-objdump.exe"
+TOOLS_BIN = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin"
+
+
+def find_tool(gnu_name: str, llvm_name: str) -> Path:
+    """arm-none-eabi-* del repo o del PATH; si no hay, el equivalente clang/LLVM."""
+    for cand in (TOOLS_BIN / f"{gnu_name}.exe", TOOLS_BIN / gnu_name):
+        if cand.is_file():
+            return cand
+    found = shutil.which(gnu_name) or shutil.which(llvm_name)
+    return Path(found) if found else TOOLS_BIN / f"{gnu_name}.exe"
+
+
+GCC = find_tool("arm-none-eabi-gcc", "clang")
+OBJDUMP = find_tool("arm-none-eabi-objdump", "llvm-objdump")
+NM = find_tool("arm-none-eabi-nm", "llvm-nm")
+CC_EXTRA = ["--target=arm-none-eabi", "-mfloat-abi=soft", "-Wno-string-concatenation"] if "clang" in GCC.name else []
 
 USER_BASE = 0x88000000
 MAX_STACK_BYTES = 512
@@ -89,12 +104,21 @@ def strip_c_comments(text: str) -> str:
 
 def analyze_elf_stack(elf_path: Path) -> list[tuple[int, str]]:
     res = subprocess.run([str(OBJDUMP), "-d", str(elf_path)], capture_output=True, text=True, check=True)
+    # Despues de la ultima funcion viene .rodata y objdump lo muestra como si fuera codigo: contar solo hasta
+    # donde termina cada funcion segun la tabla de simbolos.
+    ends: dict[int, int] = {}
+    for line in subprocess.run([str(NM), "-S", str(elf_path)], capture_output=True, text=True, check=True).stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[2] in "tT":
+            ends[int(parts[0], 16) & ~1] = (int(parts[0], 16) & ~1) + int(parts[1], 16)
+    addr_re = re.compile(r"^\s*([0-9a-fA-F]+):\s")
+    end = None
     cur_fn = None
     cur_stack = 0
     frames: list[tuple[int, str]] = []
     fn_re = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:")
     push_re = re.compile(r"\bpush(?:\.w)?\s+\{([^}]+)\}")
-    sub_sp_re = re.compile(r"\bsub(?:\.w)?\s+sp,\s*(?:sp,\s*)?#(\d+|0x[0-9a-fA-F]+)")
+    sub_sp_re = re.compile(r"\bsub(?:\.w)?\s+sp,\s*(?:sp,\s*)?#(0x[0-9a-fA-F]+|\d+)")
     for line in res.stdout.splitlines():
         m_fn = fn_re.match(line)
         if m_fn:
@@ -102,8 +126,10 @@ def analyze_elf_stack(elf_path: Path) -> list[tuple[int, str]]:
                 frames.append((cur_stack, cur_fn))
             cur_fn = m_fn.group(1)
             cur_stack = 0
+            end = ends.get(int(line.split()[0], 16))
             continue
-        if cur_fn is None:
+        m_addr = addr_re.match(line)
+        if cur_fn is None or (end is not None and m_addr and int(m_addr.group(1), 16) >= end):
             continue
         m_push = push_re.search(line)
         if m_push:
@@ -157,9 +183,17 @@ def run_strict_type_negative_tests() -> tuple[int, list[str]]:
         ),
     ]
     errs: list[str] = []
+    # Control positivo: sin esto, un compilador mal configurado haria "fallar" todo y pareceria PASS
+    ok_src = '#include "sms_v2.h"\n#include "nokia_ui.h"\nvoid t(MmiCtrlHandle h){ (void)msdk_edit_clear_all_str(h); }\n'
+    ctl = subprocess.run(
+        [str(GCC), *CC_EXTRA, "-mcpu=cortex-a7", "-mthumb", "-ffreestanding", "-fsyntax-only", "-Wall", "-Wextra", "-Werror", f"-I{inc}", "-x", "c", "-"],
+        input=ok_src, text=True, capture_output=True,
+    )
+    if ctl.returncode != 0:
+        errs.append(f"Strict type positive control does not compile: {ctl.stderr.strip()[:300]}")
     for name, src in cases:
         res = subprocess.run(
-            [str(GCC), "-mcpu=cortex-a7", "-mthumb", "-ffreestanding", "-fsyntax-only", "-Wall", "-Wextra", "-Werror", f"-I{inc}", "-x", "c", "-"],
+            [str(GCC), *CC_EXTRA, "-mcpu=cortex-a7", "-mthumb", "-ffreestanding", "-fsyntax-only", "-Wall", "-Wextra", "-Werror", f"-I{inc}", "-x", "c", "-"],
             input=src,
             text=True,
             capture_output=True,
@@ -405,7 +439,7 @@ def main() -> int:
         reg_data = json.loads((SMS_DIR / "apps_registry.json").read_text(encoding="utf-8"))
         reg_apps = reg_data.get("apps", [])
         if not args.skip_out and ELF_PATH.is_file():
-            nm_exe = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin" / "arm-none-eabi-nm.exe"
+            nm_exe = NM
             if nm_exe.is_file():
                 nm_out = subprocess.run([str(nm_exe), str(ELF_PATH)], capture_output=True, text=True, check=True).stdout
                 elf_syms = {parts[2] for line in nm_out.splitlines() if len(parts := line.split()) >= 3}

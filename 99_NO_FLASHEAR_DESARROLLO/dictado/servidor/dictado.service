@@ -1,0 +1,28 @@
+# /etc/systemd/system/dictado.service   (sin Docker; ver LEEME.md)
+[Unit]
+Description=Servidor de dictado del V2000
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=dictado
+WorkingDirectory=/opt/dictado
+EnvironmentFile=-/opt/dictado/.env
+Environment=HF_HOME=/opt/dictado/modelos
+ExecStart=/opt/dictado/venv/bin/python -m vd_servidor servir --config /opt/dictado/config.toml
+Restart=always
+RestartSec=3
+# El servidor avisa cada 10 s que sigue vivo; si se cuelga, systemd lo reinicia
+WatchdogSec=60
+TimeoutStartSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/dictado
+
+[Install]
+WantedBy=multi-user.target

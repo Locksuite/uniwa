@@ -30,7 +30,7 @@ from unicorn.arm_const import (
     UC_ARM_REG_SP,
 )
 
-V2000_ROOT = Path(r"C:\V2000")
+V2000_ROOT = Path(__file__).resolve().parents[3]
 SMS_ROOT = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "v2000_sms_v2"
 CATALOG_PATH = V2000_ROOT / ".agents" / "skills" / "mocor-v2000" / "references" / "mocor_abi_catalog.json"
 DEFAULT_ELF_PATH = SMS_ROOT / "out" / "sms_v2.elf"

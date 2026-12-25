@@ -1,52 +1,89 @@
-# Traspaso y Prompt para Continuar — UNIWA V2000 (Nokia S30+ Redesign + SMS V2)
+# Traspaso y prompt para continuar: UNIWA V2000, ROM V3
 
-## 1. Requisitos de Entorno para Compilar y Emular
-1. Extrae este `.zip` manteniendo la estructura dentro de **`C:\V2000\`** (así todas las rutas de `build_v2000_sms_v2.py` y `verify_emulation_v2.py` funcionan sin cambios).
-2. Instala Python 3.11+ y las dependencias:
-   ```powershell
-   pip install pillow capstone unicorn
-   ```
-3. Coloca el toolchain **GNU Arm Embedded (`arm-none-eabi-gcc`, `objcopy`, `objdump`, `nm`)** en `C:\V2000\99_NO_FLASHEAR_DESARROLLO\tools\bin\` (o actualiza la ruta `TOOLS` en `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\build_v2000_sms_v2.py`).
-4. Para compilar y verificar:
-   ```powershell
-   cd C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2
-   python build_v2000_sms_v2.py
-   python verify_emulation_v2.py
-   ```
+Al día el 25/12/2026, rama `rom-mejorada-v3`. La versión anterior de este archivo describía la SMS V2 del 3/12 y su `.pac`, que se reiniciaba en el teléfono: está en el historial de git.
 
----
+## 1. Dónde está cada cosa
 
-## 2. PROMPT LISTO PARA COPIAR Y PEGAR A TU ASISTENTE / IA
+| Qué | Dónde |
+|---|---|
+| Qué se hizo, por qué y qué falta | `ARCHIVO_MAESTRO_V2000.md`, sección 26 |
+| Cómo grabarla y probarla, por etapas | `PLAN_ROM_V3.md` |
+| Instalar el servidor de dictado | `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md` |
+| Cómo hablan el teléfono y el servidor | `99_NO_FLASHEAR_DESARROLLO/dictado/PROTOCOLO.md` |
+| Código del teléfono | `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/src/` |
+| Direcciones y estructuras verificadas del Stock V05 | `.agents/skills/mocor-v2000/references/mocor_abi_catalog.json` |
+
+Las ROM (`.pac`) y los archivos del fabricante no están en el repositorio: los excluye `.gitignore`.
+
+## 2. Preparar la PC
+
+1. Python 3.11 o más nuevo, y `pip install pillow capstone unicorn`.
+2. Un compilador: `arm-none-eabi-gcc` en `99_NO_FLASHEAR_DESARROLLO\tools\bin\`, o `clang` con `lld` en el PATH. La ROM V3 se compiló con clang y lld 18.1.3, y con esos sale idéntica. Con GCC u otra versión el SHA-256 cambia y hay que repetir las pruebas.
+3. Estos archivos, que están en el release `v1.0-roms`:
+   - `02_BACKUP_STOCK_V05\CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac`
+   - `01_FLASHEAR_AQUI\CT16S_V2000_B28B_FOX_S30.pac` (de ahí salen los íconos y los colores)
+4. Las tres piezas del Stock V05 en `99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b\`. Si falta esa carpeta, desde la raíz del proyecto:
+
+```bash
+python -c "import sys, pathlib; sys.path.insert(0, '99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2'); import build_v2000_sms_v2 as b; b.STOCK_DIR.mkdir(parents=True, exist_ok=True); [(b.STOCK_DIR / n).write_bytes(b.extract_pac_entry(b.STOCK_PAC, n)) for n in ('EXEC_USER_IMAGE.bin', 'EXEC_KERNEL_IMAGE.bin', 'mmi_res_240X320.bin')]"
+```
+
+## 3. Armar y probar
+
+En Windows, desde `99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2`:
+
+```powershell
+python build_v2000_sms_v2.py
+python verify_emulation_v2.py
+python ..\..\.agents\skills\mocor-v2000\scripts\check_v2000.py
+```
+
+Las pruebas que encuentran más errores necesitan Linux o WSL, con `pip install ziglang` y `pip install -r requirements.txt` en `dictado/pruebas`. Desde `99_NO_FLASHEAR_DESARROLLO`:
+
+```bash
+sh v2000_sms_v2/host_sim/run_sim.sh            # Mensajes con 1.500 SMS, errores conocidos y pasos al azar
+sh v2000_sms_v2/host_sim/comprobar_arm.sh      # el mismo código para el chip: memoria, pila y accesos alineados
+python3 dictado/pruebas/correr.py              # dictado: teléfono, servidor, cortes e instalador
+P=../02_BACKUP_STOCK_V05/CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac
+O=v2000_sms_v2/out
+python3 dictado/verificacion/lista_real.py $P $O/EXEC_USER_IMAGE.bin $O/sms_v2.elf 2 500     # contra la lista de SMS original
+python3 dictado/verificacion/firmware_e2e.py $P $O/EXEC_USER_IMAGE.bin $O/sms_v2.elf         # dictado con el audio original
+```
+
+## 4. Prompt para pegarle a una IA
 
 ```text
-Eres un ingeniero senior experto en ingeniería inversa ARMv7/Thumb-2, sistemas embebidos RTOS (Unisoc MOCOR 20A / ThreadX) y UI embebida 240x320 RGB565. Vas a continuar el desarrollo de la ROM custom del UNIWA V2000 (SoC Unisoc UMS9117 / T117, Cortex-A7, 48 MiB RAM, 128 MiB NAND, 4G LTE + VoLTE, Bluetooth 5.0 BR/EDR, sin Wi-Fi) ubicada en `C:\V2000`.
+Vas a continuar la ROM V3 del UNIWA V2000 (Unisoc UMS9117, Cortex-A7, 48 MiB de RAM, MOCOR 20A, pantalla 240x320), en C:\V2000, rama rom-mejorada-v3.
 
-### REGLAS INQUEBRANTABLES DE SEGURIDAD
-1. NO modifiques nunca los archivos originales/stock:
-   - `C:\V2000\02_BACKUP_STOCK_V05\`
-   - `C:\V2000\99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b\`
-2. Todo desarrollo de firmware y UI vive exclusivamente en:
-   - `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\`
-3. CERO RAM ESTÁTICA: Todo código C en `src/` se inyecta en `0x88D24000` (`custom.ld`) donde el bootloader NO inicializa `.data` ni `.bss`. Por tanto es obligatorio mantener **`.data == 0` y `.bss == 0`**, compilando con `-O2 -Wall -Wextra -Werror`. Todo estado en ejecución va en heap (`SCI_ALLOCA` / `SmsV2Runtime`) o `MMINV_Read`/`Write`.
-4. CERO LLAMADAS A APIS PROHIBIDAS (`FORBIDDEN_*` en `verify_emulation_v2.py`): nunca uses `SFS_CreateFile`, `MMK_GetWinNodeByH`, `MMK_GetWinLcdDev`, `GUISTR_DrawTextByOffset`, `MMITHEME_UpdateRect`, `0x88B3C686`, ni los símbolos/direcciones ABI inválidos eliminados (`MMK_DispatchWinMsg` recursivo como default handler, `MMK_SendMsgToWin` como ctrl dispatch, `MMK_StopTimer` como timer create, ni `MMISMS_ClearUnreadFlag` erróneo). Respeta siempre intacta la StatusBar nativa de `18 px` (`y < 18`).
-5. Solo cambia diseño/UX o lo que te pida explícitamente; NO alteres bloqueos Kosher (`K1`-`K8`), VoLTE AR (`V1`-`V4`), idiomas (`I1`-`I4`) ni el hecho de que `V5`/`V6` (firewall PDP `0x88B093FE`) permanecen desactivados.
-6. Después de cualquier cambio: ejecuta `python build_v2000_sms_v2.py` y `python verify_emulation_v2.py`, inspecciona visualmente los PNG generados en `out\preview_*.png` y actualiza `C:\V2000\04_DOCUMENTACION\ARCHIVO_MAESTRO_V2000.md`.
+LEÉ PRIMERO, en este orden:
+1. AGENTS.md y .agents/skills/mocor-v2000/SKILL.md
+2. 04_DOCUMENTACION/ARCHIVO_MAESTRO_V2000.md, sección 26 (las 9 a 25 son historia)
+3. 04_DOCUMENTACION/PLAN_ROM_V3.md
+4. Si vas a tocar el dictado: 99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md y PROTOCOLO.md
 
-### ARCHIVOS CLAVE PARA LEER PRIMERO (en orden)
-1. `C:\V2000\04_DOCUMENTACION\ARCHIVO_MAESTRO_V2000.md` (especialmente Secciones 9, 10, 11 y 12: arquitectura, direcciones verificadas en Stock V05, bugs de reinicio corregidos, pulido Nokia S30+ y últimos hashes).
-2. `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\build_v2000_sms_v2.py` (parches Kosher/VoLTE/Idiomas/Visuales `N1`-`N5` + hooks SMS V2 + empaquetado `.pac`).
-3. `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\nokia_theme_res.py` (paleta `mod[0] sec[6]`, sprites `mod[0]`/`mod[6]`/`mod[24]`/`mod[42]`, boot logo `0xB08234`, preservando exactamente `11,598,348 B` en `mmi_res_240X320.bin`).
-4. `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\include\v2000_sdk.h` y `include\sms_v2.h`.
-5. `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\src\sms_v2_*.c` (`main`, `nv1500`, `rtc_draft`, `store`, `ui_common`, `ui_list`, `ui_thread`, `ui_compose`).
-6. `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\verify_emulation_v2.py` (suite Unicorn ABI + decoder live de `mmi_res_240X320.bin` + renderizado `out\preview_*.png`).
+ESTADO:
+- Base Stock V05. Mensajes con 1.500 SMS en hilos y dictado por 4G contra un servidor propio.
+- Pasa todas las pruebas que se pueden hacer sin teléfono. NO corrió en ningún teléfono: no la llames terminada.
+- El tamaño y el SHA-256 del .pac están en PLAN_ROM_V3.md, etapa 0. Si cambiás código, cambian: actualizalos.
+- V09 y las G3 llevan un módulo oculto que arma pedidos con el IMSI (26.1). No las uses de base.
 
-### ESTADO ACTUAL VERIFICADO (LISTO PARA PROBAR EN HARDWARE REAL)
-- Compilación limpia: `.text = 45,748 B` (`0xb2b4` en `0x88D24000`), `.data = 0`, `.bss = 0`.
-- `verify_emulation_v2.py`: `TEST 0` a `TEST 5` en **PASS (`exit code 0`, `lcd_flushes=73`)** con contratos ABI estrictos de Stock V05 (`IGUICTRL_T *` + `IGUICTRL_GetCtrlHandle`, `GUIEDIT_INIT_DATA_T` `28 B`, `EDIT_ClearAllStr`, barrido completo de teclas y protección StatusBar `y < 18`).
-- Corrección definitiva de reinicios al entrar en Mensajes / pulsar teclas + pulido Nokia Series 30+ (StatusBar nativa de `18 px` preservada, burbujas RX/TX redondeadas con muesca, foco fluido entre burbujas y caja de texto, tarjeta `+ Nuevo mensaje`, barra de búsqueda inline, chip SIM oculto en Single SIM, plantillas, emoticonos, ajustes con píldoras y diálogos redondeados).
-- PAC generado: `C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2\out\CT16S_LS01_240X320_B28B_V2000_SMS_V2.pac` (`45,735,010 B`, `SHA256=9de310245d65c1daa5d914b8bc2d8bb503cd3d4a5e6384137384af6f63d859b7`, `wCRC1=0xc26c`, `wCRC2=0xd7e0`).
-- Pendiente `[NO VERIFICADO EN HARDWARE]`: flashear en ResearchDownload (`EraseUserNV=0`, `EraseRunNV=0`) y validar visualmente todas las pantallas y envío/recepción VoLTE en el equipo físico.
+REGLAS:
+1. No modifiques 01_FLASHEAR_AQUI, 02_BACKUP_STOCK_V05, 03_MI_BACKUP_CELULAR ni scratch/fw_b28b. No leas ni muestres el IMEI.
+2. El código va en 0x88D24000 con .data == 0 y .bss == 0, funciones de hasta 512 B de pila y sin accesos desalineados.
+3. No llames a una dirección sin verificarla en el catálogo o desensamblarla. Las de forbidden_apis, nunca.
+4. No toques la barra de estado (y < 18), los bloqueos K1 a K8, VoLTE V1 a V4 ni idiomas I1 a I4, ni actives el firewall V5/V6.
+5. Cada cambio de estado o borrado de un SMS deja un aviso en una cola de 500 lugares; si se llena, el teléfono se reinicia. Lo masivo va en tandas (JOB_VENTANA).
+6. No bloquees la tarea de la pantalla: nada de esperas ni de sci_gethostbyname_ext.
+7. Un error corregido lleva una prueba que falle con el código viejo. Preferí las que corren contra el código original del teléfono: las de estados de SMS y reintentos encontraron errores que el simulador no veía.
+8. Nada de claves, IMEI ni .pac en el repositorio, que es público.
+9. Al terminar: armar, correr todas las pruebas de la parte 3, y actualizar el Archivo Maestro, el PLAN y el catálogo.
 
-### QUÉ QUIERO HACER AHORA
-[Describe aquí tu próximo objetivo: ej. revisar resultados tras flashear en el teléfono real, ajustar algún color/icono del tema Nokia, o agregar una nueva función como Calendario Hebreo / Captura de pantalla / etc.]
+QUÉ QUIERO HACER AHORA:
+[Por ejemplo: "grabé la ROM y en la etapa 1 pasó esto: ..."]
 ```
+
+## 5. Lo que sigue
+
+1. Probarla en un V2000 que haya venido con V05, con `PLAN_ROM_V3.md`.
+2. Poner en marcha el servidor de dictado y medir la precisión con `evaluar`.
+3. Mezclar el PR cuando la prueba salga bien.

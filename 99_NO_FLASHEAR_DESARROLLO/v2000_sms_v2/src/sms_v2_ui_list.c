@@ -24,6 +24,7 @@ static void list_sync_scroll(SmsV2Runtime *rt) {
 }
 
 static void draw_list_screen(uint32 win_id) {
+    if (sms_v2_is_covered(win_id)) return;
     (void)win_id;
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
@@ -38,8 +39,8 @@ static void draw_list_screen(uint32 win_id) {
 
     /* Count unread threads for header pill */
     uint16 total_unread = 0u;
-    for (uint16 i = 0u; i < rt->thread_count; i++) {
-        total_unread = (uint16)(total_unread + rt->threads[i].unread_cnt);
+    for (uint16 i = 0u; i < rt->list_count; i++) {
+        total_unread = (uint16)(total_unread + SMSV2_LT(rt, i).unread_cnt);
     }
 
     static const wchar w_title_norm[] = { 'M','e','n','s','a','j','e','s',0 };
@@ -49,7 +50,7 @@ static void draw_list_screen(uint32 win_id) {
     char rbadge[16];
     if (rt->multi_del_mode) {
         uint16 sc = 0u;
-        for (uint16 i = 0u; i < rt->thread_count; i++) if (rt->threads[i].selected) sc++;
+        for (uint16 i = 0u; i < rt->list_count; i++) if (SMSV2_LT(rt, i).selected) sc++;
         sdk_sprintf(rbadge, "Sel:%u", (unsigned)sc);
     } else if (rt->search_mode) {
         sdk_sprintf(rbadge, rt->search_123 ? "#:123" : "#:Abc");
@@ -99,7 +100,7 @@ static void draw_list_screen(uint32 win_id) {
     }
 
     /* Empty state if no threads */
-    if (rt->thread_count == 0u) {
+    if (rt->list_count == 0u) {
         if (rt->search_mode && rt->search_len > 0u) {
             static const wchar w_nf1[] = { 'S','i','n',' ','r','e','s','u','l','t','a','d','o','s',0 };
             static const wchar w_nf2[] = { '#',' ','c','a','m','b','i','a',' ','A','b','c','/','1','2','3',0 };
@@ -119,67 +120,79 @@ static void draw_list_screen(uint32 win_id) {
     } else {
         int16 start_idx = rt->list_scroll;
         if (start_idx < 0) start_idx = 0;
-        for (uint16 i = (uint16)start_idx; i < rt->thread_count && cur_y + UI_ROW_H <= UI_BODY_Y1 + 1; i++) {
-            const SmsV2ThreadSummary *t = &rt->threads[i];
+        for (uint16 i = (uint16)start_idx; i < rt->list_count && cur_y + UI_ROW_H <= UI_BODY_Y1 + 1; i++) {
+            SmsV2ThreadSummary *t = &SMSV2_LT(rt, i);
+            sms_v2_thread_resolve(t); /* nombre + vista previa en diferido, solo filas visibles */
             uint8 focused = (rt->list_sel == (int16)i) ? 1u : 0u;
             uint8 unread  = (t->unread_cnt > 0u) ? 1u : 0u;
 
             Color565 bg = focused ? S30_FOCUS_565 : S30_BG_565;
             sms_v2_draw_rect(&dev, 0, cur_y, LCD_W - 6, (int16)(cur_y + UI_ROW_H - 1), bg);
-
-            if (unread || focused) {
-                sms_v2_draw_rect(&dev, 0, (int16)(cur_y + 1), 3, (int16)(cur_y + UI_ROW_H - 2), S30_ACCENT_565);
-            }
             if (focused) {
+                sms_v2_draw_rect(&dev, 0, (int16)(cur_y + 1), 2, (int16)(cur_y + UI_ROW_H - 2), S30_ACCENT_565);
                 sms_v2_draw_hline(&dev, 0, LCD_W - 6, (int16)(cur_y + UI_ROW_H - 1), S30_ACCENT_565);
             } else {
-                sms_v2_draw_hline(&dev, 10, LCD_W - 7, (int16)(cur_y + UI_ROW_H - 1), S30_SEP_565);
+                sms_v2_draw_hline(&dev, 44, LCD_W - 7, (int16)(cur_y + UI_ROW_H - 1), S30_SEP_565);
             }
 
-            int16 text_x = 9;
+            /* Avatar con inicial (o casilla en modo borrar varios) */
+            int16 ax0 = 7, ay0 = (int16)(cur_y + 7), ax1 = 35, ay1 = (int16)(cur_y + 34);
             if (rt->multi_del_mode) {
-                sms_v2_draw_round_rect(&dev, 7, (int16)(cur_y + 13), 21, (int16)(cur_y + 27),
+                sms_v2_draw_round_rect(&dev, 13, (int16)(cur_y + 13), 29, (int16)(cur_y + 29),
                                        t->selected ? S30_NOKIA_BLUE_565 : S30_CARD_565,
                                        t->selected ? S30_ACCENT_565 : S30_SEC_565);
                 if (t->selected) {
-                    sms_v2_draw_rect(&dev, 11, (int16)(cur_y + 17), 17, (int16)(cur_y + 23), S30_WHITE_565);
+                    sms_v2_draw_rect(&dev, 17, (int16)(cur_y + 17), 25, (int16)(cur_y + 25), S30_WHITE_565);
                 }
-                text_x = 27;
-            } else if (unread) {
-                sms_v2_draw_round_rect(&dev, text_x, (int16)(cur_y + 9), (int16)(text_x + 5), (int16)(cur_y + 14),
-                                       S30_ACCENT_565, S30_ACCENT_565);
-                text_x += 9;
+            } else {
+                char ini[2];
+                Color565 av_bg = sms_v2_avatar_color(t->key);
+                ini[0] = sms_v2_avatar_initial(t);
+                ini[1] = '\0';
+                if (t->is_orphan_draft) av_bg = S30_DRAFT_565;
+                sms_v2_draw_round_rect(&dev, ax0, ay0, ax1, ay1, av_bg, unread ? S30_ACCENT_565 : av_bg);
+                sms_v2_draw_ascii(&dev, ax0, (int16)(ay0 + 5), ax1, (int16)(ay1 - 3), ini, f.body, S30_WHITE_888, ALIGN_HMIDDLE);
             }
+            int16 text_x = 42;
 
-            /* Line 1: Sender + Unread (N) on Left | Smart Date on Right */
+            /* Linea 1: nombre/numero (+ no leidos) | fecha inteligente */
             char tstr[16];
             sms_v2_format_smart_time(t->last_time, 1u, tstr, sizeof(tstr));
-            sms_v2_draw_ascii(&dev, 172, (int16)(cur_y + 5), 231, (int16)(cur_y + 20), tstr, f.meta,
+            sms_v2_draw_ascii(&dev, 168, (int16)(cur_y + 5), 231, (int16)(cur_y + 20), tstr, f.meta,
                               unread ? S30_ACCENT_888 : S30_SEC_888, ALIGN_RIGHT);
 
-            wchar line1[44];
+            wchar *line1 = rt->scratch_w; /* heap */
             uint16 l1_len = 0u;
             if (t->is_orphan_draft) {
                 static const wchar w_nodest[] = { 'S','i','n',' ','d','e','s','t','i','n','a','t','a','r','i','o',0 };
                 sdk_SCI_MEMCPY(line1, w_nodest, 16u * sizeof(wchar));
                 l1_len = 16u;
             } else if (t->name_len > 0u) {
-                uint16 cp = (t->name_len < 22u) ? t->name_len : 22u;
+                uint16 cp = (t->name_len < 30u) ? t->name_len : 30u;
                 sdk_SCI_MEMCPY(line1, t->name, (uint32)cp * sizeof(wchar));
                 l1_len = cp;
             } else {
-                l1_len = sms_v2_ascii_to_wstr(t->raw_num, line1, 24u);
+                l1_len = sms_v2_ascii_to_wstr(t->raw_num[0] ? t->raw_num : "Desconocido", line1, 30u);
             }
-            if (t->unread_cnt > 1u && l1_len + 6u < 44u) {
-                char ubuf[10];
-                sdk_sprintf(ubuf, " (%u)", (unsigned)t->unread_cnt);
-                l1_len = (uint16)(l1_len + sms_v2_ascii_to_wstr(ubuf, &line1[l1_len], (uint16)(44u - l1_len)));
-            }
+            wchar *fit1 = rt->draw_w; /* heap */
+            uint16 f1_len = sms_v2_fit_line(line1, l1_len, f.body, (int16)(!unread ? 126 : (t->unread_cnt > 9u) ? 98 : (t->unread_cnt > 1u) ? 105 : 112), fit1, 40u);
             Color888 name_col = (unread || focused) ? S30_WHITE_888 : S30_OFFWHITE_888;
-            sms_v2_draw_text(&dev, text_x, (int16)(cur_y + 4), 170, (int16)(cur_y + 21), line1, l1_len, f.body, name_col, ALIGN_LEFT);
+            sms_v2_draw_text(&dev, text_x, (int16)(cur_y + 4), 166, (int16)(cur_y + 21), fit1, f1_len, f.body, name_col, ALIGN_LEFT);
+            if (unread) {
+                char ubuf[8];
+                sdk_sprintf(ubuf, "%u", (unsigned)(t->unread_cnt > 99u ? 99u : t->unread_cnt));
+                int16 bx1 = 166, bx0 = (int16)(bx1 - ((t->unread_cnt > 9u) ? 22 : 15));
+                if (t->unread_cnt > 1u) {
+                    sms_v2_draw_pill(&dev, bx0, (int16)(cur_y + 5), bx1, (int16)(cur_y + 19),
+                                     S30_NOKIA_BLUE_565, S30_ACCENT_565, ubuf, f.meta, S30_WHITE_888);
+                } else {
+                    sms_v2_draw_round_rect(&dev, (int16)(bx1 - 7), (int16)(cur_y + 9), bx1, (int16)(cur_y + 16),
+                                           S30_ACCENT_565, S30_ACCENT_565);
+                }
+            }
 
-            /* Line 2: Status prefix (! / [Borrador]) + 1-line preview | Right SIM pill if Dual SIM */
-            int16 prev_x = rt->multi_del_mode ? 27 : 9;
+            /* Linea 2: estado (! / Borrador) + vista previa con "..." | SIM si hay 2 */
+            int16 prev_x = text_x;
             if (t->has_failed) {
                 sms_v2_draw_round_rect(&dev, prev_x, (int16)(cur_y + 23), (int16)(prev_x + 11), (int16)(cur_y + 35), S30_ERR_565, S30_ERR_565);
                 sms_v2_draw_ascii(&dev, prev_x, (int16)(cur_y + 23), (int16)(prev_x + 11), (int16)(cur_y + 35), "!", f.meta, S30_WHITE_888, ALIGN_HMIDDLE);
@@ -190,12 +203,19 @@ static void draw_list_screen(uint32 win_id) {
                 sms_v2_draw_text(&dev, prev_x, (int16)(cur_y + 22), (int16)(prev_x + 38), (int16)(cur_y + 38),
                                  w_drf, 6u, f.sub, S30_DRAFT_888, ALIGN_LEFT);
                 prev_x += 38;
+            } else if (MMISMS_ES_MIO(t->last_mo_mt) && !t->is_orphan_draft) {
+                static const wchar w_you[] = { 'T',0x00FA,':',' ',0 };
+                sms_v2_draw_text(&dev, prev_x, (int16)(cur_y + 22), (int16)(prev_x + 26), (int16)(cur_y + 38),
+                                 w_you, 4u, f.sub, S30_SEC_888, ALIGN_LEFT);
+                prev_x += 24;
             }
 
             int16 prev_x1 = (dual_sim && !t->is_orphan_draft) ? 206 : 231;
             if (t->preview_len > 0u && prev_x < prev_x1) {
+                wchar *fit2 = rt->scratch_w2; /* heap */
+                uint16 f2_len = sms_v2_fit_line(t->preview, t->preview_len, f.sub, (int16)(prev_x1 - prev_x), fit2, 32u);
                 sms_v2_draw_text(&dev, prev_x, (int16)(cur_y + 22), prev_x1, (int16)(cur_y + 38),
-                                 t->preview, t->preview_len, f.sub,
+                                 fit2, f2_len, f.sub,
                                  unread ? S30_OFFWHITE_888 : S30_SEC_888, ALIGN_LEFT);
             }
 
@@ -208,10 +228,15 @@ static void draw_list_screen(uint32 win_id) {
 
             cur_y += UI_ROW_H;
         }
+        if (rt->threads_dropped > 0u && cur_y + 18 <= UI_BODY_Y1) {
+            char db[40];
+            sdk_sprintf(db, "+%u conversaciones sin mostrar", (unsigned)rt->threads_dropped);
+            sms_v2_draw_ascii(&dev, 8, (int16)(cur_y + 3), 231, (int16)(cur_y + 17), db, f.meta, S30_DRAFT_888, ALIGN_HMIDDLE);
+        }
     }
 
     int32 vis_rows = 5;
-    sms_v2_draw_scrollbar(&dev, UI_BODY_Y0, UI_BODY_Y1, rt->list_scroll, vis_rows, (int32)rt->thread_count + (rt->multi_del_mode || rt->search_mode ? 0 : 1));
+    sms_v2_draw_scrollbar(&dev, UI_BODY_Y0, UI_BODY_Y1, rt->list_scroll, vis_rows, (int32)rt->list_count + (rt->multi_del_mode || rt->search_mode ? 0 : 1));
 
     /* Context-sensitive Nokia S30+ Softkeys */
     if (rt->multi_del_mode) {
@@ -238,8 +263,8 @@ static void draw_list_screen(uint32 win_id) {
 static void list_move_cursor(int16 delta) {
     SmsV2Runtime *rt = sms_v2_rt();
     if (!rt) return;
-    int16 min_sel = (rt->multi_del_mode || rt->search_mode) ? (rt->thread_count > 0u ? 0 : -1) : -1;
-    int16 max_sel = (int16)rt->thread_count - 1;
+    int16 min_sel = (rt->multi_del_mode || rt->search_mode) ? (rt->list_count > 0u ? 0 : -1) : -1;
+    int16 max_sel = (int16)rt->list_count - 1;
     if (max_sel < min_sel) max_sel = min_sel;
 
     int16 nxt = (int16)(rt->list_sel + delta);
@@ -290,17 +315,20 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 
         case MSG_GET_FOCUS:
             rt->last_active_win = win_id;
-            sms_v2_rebuild_threads();
+            if (!rt->multi_del_mode) sms_v2_rebuild_threads();
             draw_list_screen(win_id);
             return 1u;
 
         case MSG_FULL_PAINT:
         case MSG_SMSV2_REFRESH:
         case MSG_SMSV2_CHAT_REFRESH:
-            if (msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) {
+            /* Eligiendo conversaciones para borrar: no reordenar bajo el dedo ni perder las marcas
+             * porque entro un SMS. Se rearma al salir de ese modo. */
+            if ((msg_id == MSG_SMSV2_REFRESH || msg_id == MSG_SMSV2_CHAT_REFRESH) && !rt->multi_del_mode) {
                 sms_v2_rebuild_threads();
             }
-            draw_list_screen(win_id);
+            /* Con un aviso de Stock encima no dibujar: al volver el foco se repinta */
+            if (msg_id == MSG_FULL_PAINT || msdk_mmk_is_focus_win(MMI_WIN_ID(win_id))) draw_list_screen(win_id);
             return 1u;
 
         case MSG_CLOSE_WINDOW:
@@ -332,16 +360,15 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 
         case MSG_KEYDOWN_WEB:
         case MSG_NOTIFY_MIDSK:
-            if (rt->multi_del_mode && rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
-                rt->threads[rt->list_sel].selected ^= 1u;
+            if (rt->multi_del_mode && rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
+                SMSV2_LT(rt, rt->list_sel).selected ^= 1u;
                 draw_list_screen(win_id);
             } else if (rt->list_sel < 0) {
                 sms_v2_open_compose("", PNULL, 0u);
-            } else if (rt->list_sel < (int16)rt->thread_count) {
-                SmsV2ThreadSummary *t = &rt->threads[rt->list_sel];
+            } else if (rt->list_sel < (int16)rt->list_count) {
+                SmsV2ThreadSummary *t = &SMSV2_LT(rt, rt->list_sel);
                 if (t->is_orphan_draft) {
-                    SmsV2Draft *dr = sms_v2_find_draft("_ORPHAN_");
-                    sms_v2_open_compose("", dr ? dr->text : PNULL, dr ? dr->text_len : 0u);
+                    sms_v2_open_orphan_draft(t->key);
                 } else {
                     sms_v2_open_thread(t->key, t->raw_num);
                 }
@@ -353,8 +380,8 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_NOTIFY_OK_ALT:
             if (rt->multi_del_mode) {
                 uint8 all = 1u;
-                for (uint16 i = 0u; i < rt->thread_count; i++) if (!rt->threads[i].selected) all = 0u;
-                for (uint16 i = 0u; i < rt->thread_count; i++) rt->threads[i].selected = all ? 0u : 1u;
+                for (uint16 i = 0u; i < rt->list_count; i++) if (!SMSV2_LT(rt, i).selected) all = 0u;
+                for (uint16 i = 0u; i < rt->list_count; i++) SMSV2_LT(rt, i).selected = all ? 0u : 1u;
                 draw_list_screen(win_id);
             } else {
                 sms_v2_open_options(OPT_SRC_LIST);
@@ -379,6 +406,7 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 rt->multi_del_mode = 0u;
                 rt->list_sel = -1;
                 rt->list_scroll = 0;
+                sms_v2_rebuild_threads();
                 draw_list_screen(win_id);
                 return 1u;
             }
@@ -388,15 +416,19 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_NOTIFY_CANCEL:
             if (rt->multi_del_mode) {
                 uint16 sc = 0u;
-                for (uint16 i = 0u; i < rt->thread_count; i++) if (rt->threads[i].selected) sc++;
+                for (uint16 i = 0u; i < rt->list_count; i++) if (SMSV2_LT(rt, i).selected) sc++;
                 if (sc > 0u) {
                     static const wchar t[] = { 'E','l','i','m','i','n','a','r',' ','h','i','l','o','s',0 };
-                    static const wchar b[] = { 0x00BF,'B','o','r','r','a','r',' ','c','o','n','v','e','r','s','a','c','i','o','n','e','s','?',0 };
-                    sms_v2_open_dialog(DLG_CONFIRM_DEL_MULTI, t, b, sc, 0u);
+                    char q[64];
+                    if (sc == 1u) sdk_sprintf(q, "\xC2\xBF" "Borrar 1 conversaci\xC3\xB3" "n?");
+                    else sdk_sprintf(q, "\xC2\xBF" "Borrar %u conversaciones?", (unsigned)sc);
+                    (void)sms_v2_ascii_to_wstr(q, rt->scratch_w2, 64u);
+                    sms_v2_open_dialog(DLG_CONFIRM_DEL_MULTI, t, rt->scratch_w2, sc, 0u);
                 } else {
                     rt->multi_del_mode = 0u;
                     rt->list_sel = -1;
                     rt->list_scroll = 0;
+                    sms_v2_rebuild_threads();
                     draw_list_screen(win_id);
                 }
             } else if (rt->search_mode) {
@@ -416,9 +448,9 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             return 1u;
 
         case MSG_KEYDOWN_GREEN:
-            if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->thread_count) {
-                const char *num = rt->threads[rt->list_sel].raw_num;
-                uint8 sim = rt->threads[rt->list_sel].last_sim & 1u;
+            if (rt->list_sel >= 0 && rt->list_sel < (int16)rt->list_count) {
+                const char *num = SMSV2_LT(rt, rt->list_sel).raw_num;
+                uint8 sim = SMSV2_LT(rt, rt->list_sel).last_sim & 1u;
                 if (!sdk_IsSimOk(sim)) sim = sdk_IsSimOk(0u) ? 0u : 1u;
                 if (num[0] && !sms_v2_is_alnum_sender(num) && sdk_IsSimOk(sim)) {
                     sdk_MakeCall(sim, (const uint8 *)num, (uint16)sdk_strlen(num), 0u, 0u, 0u, 0u, 0u);
@@ -499,7 +531,17 @@ static uint32 list_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
 }
 
 void sms_v2_open_list(void) {
+    if (!msdk_mmk_is_focus_win(WIN_ID_SMSV2_LIST)) {
+        /* La lista va al frente (p. ej. "Leer" con SMS de varios remitentes mientras se escribe):
+         * guardar lo escrito y no dejar preguntas ni menus viejos debajo. Antes se refrescaba
+         * tapada y no se veia nada. */
+        sms_v2_close_transient();
+        sms_v2_close_compose_keep_text();
+        sms_v2_close_thread_keep_text();
+    }
     if (msdk_mmk_is_open_win(WIN_ID_SMSV2_LIST)) {
+        SmsV2Runtime *rt = sms_v2_rt();
+        if (rt) rt->multi_del_mode = 0u;
         msdk_mmk_send_win_msg(WIN_ID_SMSV2_LIST, MSG_SMSV2_REFRESH, PNULL);
         return;
     }

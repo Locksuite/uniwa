@@ -1,0 +1,53 @@
+# Copiar como config.toml y ajustar. Aca NO va ninguna clave:
+#   - las de los servicios, en variables de entorno (archivo .env)
+#   - las de los telefonos, en telefonos.json (lo crea "python -m vd_servidor clave")
+
+[servidor]
+puerto = 7411                    # abrirlo en el firewall (TCP)
+salud_puerto = 7412              # solo local: http://127.0.0.1:7412/salud
+idioma = "es"
+# Pista de estilo y vocabulario. Conviene sumar nombres propios que se dicten seguido (barrio, familia,
+# trabajo). Groq admite hasta 224 tokens: unas 100 palabras.
+pista = "Mensaje de texto en español rioplatense: vos, tenés, querés, dale, che, laburo, colectivo, WhatsApp."
+
+[cadena]
+ventaja = 2.5                    # si el primero no contesto en 2,5 s, se larga el segundo en paralelo
+cortesia = 0.6                   # si contesto el segundo, se le da 0,6 s mas al primero
+
+# Los motores se prueban EN ESTE ORDEN. Si a uno le falta la clave se saltea con un aviso.
+
+[[motor]]                        # precio y limites: ver LEEME.md, "Costos y limites"
+nombre = "groq"
+tipo = "http"
+url = "https://api.groq.com/openai/v1"
+modelo = "whisper-large-v3"
+clave_env = "GROQ_API_KEY"
+plazo = 10
+usd_por_hora = 0.111
+minimo_s = 10                    # factura un minimo de 10 s por pedido
+presupuesto_usd_mes = 5          # tope: al llegar se usa el motor siguiente hasta el mes que viene. 0 = sin tope
+
+[[motor]]
+nombre = "openai"
+tipo = "http"
+estilo = "gpt"                   # gpt-transcribe pide languages[] en vez de language
+url = "https://api.openai.com/v1"
+modelo = "gpt-transcribe"
+clave_env = "OPENAI_API_KEY"
+plazo = 15
+usd_por_hora = 0.27
+presupuesto_usd_mes = 5
+
+[[motor]]                        # el piso: en esta maquina, sin cuotas, sin internet, sin costo por uso
+nombre = "local"
+tipo = "parakeet_onnx"           # la primera vez baja el modelo; pide unos 2 GB de RAM libres
+modelo = "nemo-parakeet-tdt-0.6b-v3"
+plazo = 60
+
+# Alternativa local, mas pesada (instalar requirements-whisper.txt en vez de requirements-local.txt):
+# [[motor]]
+# nombre = "local"
+# tipo = "faster_whisper"
+# modelo = "large-v3-turbo"
+# hilos = 4
+# plazo = 60
