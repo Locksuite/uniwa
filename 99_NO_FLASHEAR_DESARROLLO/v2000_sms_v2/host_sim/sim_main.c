@@ -384,7 +384,7 @@ int main(int argc, char **argv) {
     printf("  heap vivo %u B | pico %u B | reservas %u | liberaciones %u | runtime %u B | store %u B\n",
            hs->heap_live, hs->heap_peak, hs->heap_allocs, hs->heap_frees, (unsigned)sizeof(SmsV2Runtime), (unsigned)sizeof(SmsV2Store));
     CHECK(hs->heap_bad_free == 0, "sin SCI_FREE invalidos");
-    CHECK(hs->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + 256u, "sin fugas: vivo %u B = runtime + store", hs->heap_live);
+    CHECK(hs->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "sin fugas: vivo %u B = runtime + store", hs->heap_live);
     CHECK(hs->calls_unsimulated == 0, "ninguna API Stock inesperada (%u)", hs->calls_unsimulated);
     CHECK(host_statusbar_violations() == 0, "nunca se escribio en la barra de estado (y < 18)");
     (void)rt;

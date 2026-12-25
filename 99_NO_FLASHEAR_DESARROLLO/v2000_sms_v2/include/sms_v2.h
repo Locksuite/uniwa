@@ -196,9 +196,11 @@ typedef struct {
 
 _Static_assert(sizeof(SmsV2IdxEnt) == 16, "SmsV2IdxEnt must be 16 bytes");
 
-/* Bloque grande en heap (~75 KB) reservado una sola vez, fuera de SmsV2Runtime */
+/* Dos bloques en heap reservados una sola vez, cada uno < 64 KB, para no exigir
+ * un hueco contiguo de ~75 KB en el heap dinamico (SCI_ALLOCA kernel 0x810E36A2
+ * devuelve NULL si no entra; se maneja). threads apunta al segundo bloque. */
 typedef struct {
-    SmsV2ThreadSummary threads[SMSV2_MAX_THREADS];
+    SmsV2ThreadSummary *threads;                      /* [SMSV2_MAX_THREADS], bloque aparte */
     SmsV2IdxEnt        idx[SMSV2_INDEX_MAX];
     uint16             list_order[SMSV2_MAX_THREADS]; /* orden visible (filtro + fecha) */
     uint16             thread_msgs[SMSV2_INDEX_MAX];  /* SMS del hilo abierto, cronologico */
@@ -379,7 +381,9 @@ typedef struct {
 } SmsV2Runtime;
 
 _Static_assert(sizeof(SmsV2Runtime) < 64000u, "SmsV2Runtime must fit < 64KB fast pool");
-_Static_assert(sizeof(SmsV2Store) < 96000u, "SmsV2Store must stay < 96KB");
+#define SMSV2_THREADS_BYTES ((uint32)sizeof(SmsV2ThreadSummary) * SMSV2_MAX_THREADS)
+_Static_assert(sizeof(SmsV2Store) < 64000u, "SmsV2Store debe entrar en < 64KB");
+_Static_assert(sizeof(SmsV2ThreadSummary) * SMSV2_MAX_THREADS < 64000u, "threads[] debe entrar en < 64KB");
 
 /* --- Core Runtime & NV1500 Module (sms_v2_nv1500.c) --- */
 void           sms_v2_cold_boot_init(void);

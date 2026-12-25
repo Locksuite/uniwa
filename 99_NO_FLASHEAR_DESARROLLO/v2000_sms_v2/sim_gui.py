@@ -11,7 +11,7 @@ from tkinter import filedialog, ttk
 
 from PIL import Image, ImageTk
 
-ROOT = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2")
+ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

@@ -9,6 +9,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "host_sdk.h"
+#ifndef SMSV2_THREADS_BYTES /* versiones viejas: las conversaciones iban dentro de SmsV2Store */
+#define SMSV2_THREADS_BYTES 0u
+#endif
 
 static int g_ok, g_bad, g_bugs_bad;
 static int g_cur_bad, g_quiet;
@@ -864,7 +867,7 @@ int main(int argc, char **argv) {
                 SmsV2Runtime *rt = RT();
                 CHECK(host_statusbar_violations() == 0, "barra de estado escrita");
                 CHECK(host_stats()->heap_bad_free == 0, "SCI_FREE invalido");
-                CHECK(host_stats()->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + 256u, "fuga de memoria (%u vivos)", host_stats()->heap_live);
+                CHECK(host_stats()->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "fuga de memoria (%u vivos)", host_stats()->heap_live);
                 CHECK(host_stats()->calls_unsimulated == 0, "API Stock inesperada");
                 CHECK(rt->msg_focus < (int16)rt->msg_count || rt->msg_count == 0, "foco fuera de rango");
                 int r[2] = { g_ok, g_bad };

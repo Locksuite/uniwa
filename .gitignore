@@ -41,3 +41,6 @@ Thumbs.db
 
 # Simulador host de Mensajes V3 (binarios y capturas generadas)
 99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/out/sim*
+
+# Objetos intermedios de la build
+99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/out/obj/

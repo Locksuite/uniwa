@@ -16,6 +16,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "host_sdk.h"
+#ifndef SMSV2_THREADS_BYTES /* versiones viejas: las conversaciones iban dentro de SmsV2Store */
+#define SMSV2_THREADS_BYTES 0u
+#endif
 
 #ifdef CODIGO_ANTERIOR            /* para comprobar que el fuzz encuentra los errores viejos */
 #define SMSV2_BODY_CHARS SMSV2_MAX_MSG_CHARS
@@ -127,7 +130,7 @@ static void check(int user_key, int alerted) {
     HostStats *h = host_stats();
     INV(host_statusbar_violations() == 0, "se escribio en la barra de estado");
     INV(h->heap_bad_free == 0, "SCI_FREE invalido");
-    INV(h->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + 256u, "fuga: %u bytes vivos", h->heap_live);
+    INV(h->heap_live <= sizeof(SmsV2Runtime) + sizeof(SmsV2Store) + SMSV2_THREADS_BYTES + 256u, "fuga: %u bytes vivos", h->heap_live);
     INV(h->calls_unsimulated == 0, "API Stock inesperada");
     INV(rt->msg_count <= SMSV2_WIN_MSGS && rt->list_count <= SMSV2_MAX_THREADS, "contadores");
     INV(rt->msg_focus >= -1 && (rt->msg_focus < (int16)rt->msg_count || rt->msg_focus <= 0), "foco %d de %u", rt->msg_focus, rt->msg_count);

@@ -11,12 +11,13 @@ from pathlib import Path
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
 
 # ---------------------------------------------------------------------------
-# Rutas portables (Windows C:\V2000 por defecto; en Linux/macOS usar V2000_ROOT)
-#   V2000_ROOT   raiz del proyecto (default: C:\V2000)
-#   V2000_TOOLS  carpeta con arm-none-eabi-* (default: <root>/99_NO_FLASHEAR_DESARROLLO/tools/bin)
+# Rutas portables: la raiz se deduce de la ubicacion de este archivo.
+#   V2000_ROOT       otra raiz del proyecto (opcional)
+#   V2000_TOOLS      carpeta con arm-none-eabi-* (default: <root>/99_NO_FLASHEAR_DESARROLLO/tools/bin)
+#   V2000_TOOLCHAIN  gcc | clang (default: gcc si esta arm-none-eabi-gcc; si no, clang + ld.lld)
 # ---------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parent
-V2000_ROOT = Path(os.environ.get("V2000_ROOT", r"C:\V2000"))
+V2000_ROOT = Path(os.environ.get("V2000_ROOT") or ROOT.parents[1])
 TOOLS = Path(os.environ.get("V2000_TOOLS", str(V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin")))
 _EXE = ".exe" if os.name == "nt" else ""
 
@@ -30,9 +31,16 @@ def _tool(name: str) -> Path:
 
 
 GCC = _tool("arm-none-eabi-gcc")
-OBJCOPY = _tool("arm-none-eabi-objcopy")
-OBJDUMP = _tool("arm-none-eabi-objdump")
-NM = _tool("arm-none-eabi-nm")
+TOOLCHAIN = os.environ.get("V2000_TOOLCHAIN") or ("gcc" if GCC.is_file() or not shutil.which("clang") else "clang")
+if TOOLCHAIN == "clang":
+    GCC = _tool("clang")
+    OBJCOPY = _tool("llvm-objcopy")
+    OBJDUMP = _tool("llvm-objdump")
+    NM = _tool("llvm-nm")
+else:
+    OBJCOPY = _tool("arm-none-eabi-objcopy")
+    OBJDUMP = _tool("arm-none-eabi-objdump")
+    NM = _tool("arm-none-eabi-nm")
 
 STOCK_DIR = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "scratch" / "fw_b28b"
 STOCK_USER_IMG = STOCK_DIR / "EXEC_USER_IMAGE.bin"
@@ -50,6 +58,8 @@ OUT_PAC_HEB = OUT_DIR / "CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac"
 DELIVERY_PAC = V2000_ROOT / "05_ROM_LISTA_PARA_FLASHEAR" / "CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac"
 
 USER_BASE = 0x88000000
+# SHA-256 del EXEC_USER_IMAGE.bin de Stock V05 10222025: todos los VAs de este script valen solo para el
+STOCK_USER_SHA256 = "774161dc80171c73128c47c8168ad576ef7eba9677863309493a20d695925b03"
 PAYLOAD_BASE = 0x88D24000
 PAYLOAD_MAX = 256 * 1024
 
@@ -220,6 +230,15 @@ CFLAGS = [
     "-ffreestanding", "-nostdlib", "-fno-builtin",
     "-O2", "-Wall", "-Wextra", "-Werror",
 ]
+LINK_LIBS = ["-lgcc"]
+if TOOLCHAIN == "clang":
+    # Mismas opciones que GCC. ld.lld no trae libgcc: la division de 64 bits sale de
+    # toolchain_clang/aeabi_int64.c y cualquier otra __aeabi_* faltante corta el enlace.
+    # -Wno-string-concatenation: aviso solo de clang sobre "\xC3\xAD" "o" (corte a proposito
+    # para que el escape hexadecimal no se coma la letra siguiente); GCC no lo tiene.
+    CFLAGS = ["--target=arm-none-eabi", "-mfloat-abi=soft", *CFLAGS, "-Wno-string-concatenation"]
+    LINK_LIBS = ["-fuse-ld=lld", "-Wl,--no-undefined"]
+TOOLCHAIN_SRCS = ["toolchain_clang/aeabi_int64.c"] if TOOLCHAIN == "clang" else []
 
 from payload_gates import gate_unaligned, gate_stack_frames, gate_call_chain  # noqa: E402
 
@@ -714,13 +733,13 @@ def compile_payload():
     su_files = []
     obj_dir = OUT_DIR / "obj"
     obj_dir.mkdir(parents=True, exist_ok=True)
-    for src in [*SRCS, *app_srcs]:
+    for src in [*SRCS, *app_srcs, *TOOLCHAIN_SRCS]:
         stem = Path(src).with_suffix("").as_posix().replace("/", "__")
         obj = obj_dir / f"{stem}.o"
         run_checked([GCC, *CFLAGS, "-Iinclude", *app_incs, "-fstack-usage", "-c", src, "-o", obj])
         objs.append(obj)
         su_files.append(obj.with_suffix(".su"))
-    run_checked([GCC, *CFLAGS, "-T", "custom.ld", *objs, "-lgcc", "-o", str(ELF_PATH)])
+    run_checked([GCC, *CFLAGS, "-T", "custom.ld", *objs, *LINK_LIBS, "-o", str(ELF_PATH)])
     hdrs = run_checked([OBJDUMP, "-h", ELF_PATH]).stdout
     for line in hdrs.splitlines():
         parts = line.split()
@@ -747,6 +766,7 @@ def compile_payload():
         "sms_v2_hook_nv8_lock_list",
         "sms_v2_hook_set_folder_nibble",
         "sms_v2_hook_set_folder_nibble_fast",
+        "sms_v2_hook_get_folder_nibble",
         "sms_v2_hook_bootread_me",
         "sms_v2_hook_send_cnf",
         "sms_v2_hook_sms_ind",
@@ -788,6 +808,9 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
 
     # 2. Prepare Stock V05 EXEC_USER_IMAGE copy
     orig = bytearray(STOCK_USER_IMG.read_bytes())
+    orig_sha = hashlib.sha256(orig).hexdigest()
+    if orig_sha != STOCK_USER_SHA256:
+        raise RuntimeError(f"{STOCK_USER_IMG.name} no es el de Stock V05 10222025: SHA256={orig_sha}")
     orig_dhtb_sz = struct.unpack_from("<I", orig, 0x30)[0]
     assert orig_dhtb_sz == len(orig) - 0x200, f"Unexpected DHTB size: 0x{orig_dhtb_sz:x} vs 0x{len(orig)-0x200:x}"
 
@@ -836,6 +859,12 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
     p_fldr = encode_thumb_branch(0x88b3e6f4, syms["sms_v2_hook_set_folder_nibble_fast"], True) + (b"\x00\xbf" * 4)
     apply_patch(0x88b3e6f4, "add", p_fldr, "Inline NV17 set nibble")
 
+    # 12 bytes: rutina de borrado (rec_id=r5) leia nv17 como uint32[rec]; equivalente V05 del 0x880BF0E8 de V09
+    off_del = 0x880b61e0 - USER_BASE
+    assert bytes(img[off_del : off_del + 12]) == bytes.fromhex("07eb850000f58050d0f8480c"), "NV17 delete site: bytes inesperados"
+    p_del = struct.pack("<H", 0x4628) + encode_thumb_branch(0x880b61e2, syms["sms_v2_hook_get_folder_nibble"], True) + (b"\x00\xbf" * 3)
+    apply_patch(0x880b61e0, "add", p_del, "Delete SMS: NV17 folder nibble")
+
     # 14-byte inline BootRead1 (rec_id=r7, time=[sp+0x144]) and BootRead2 (rec_id=r6, time=[sp+0x144])
     p_br1 = (
         struct.pack("<H", 0x4638) +               # mov r0, r7
@@ -883,6 +912,9 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
 
     # 4. Base on friend's FOX_S30 mmi_res_240X320.bin + inject only MainMenu slots 189 (HEBCAL) & 196 (ZMANIM)
     print("\n== mmi_res_240X320.bin (FOX_S30 Base + MainMenu Icons 189/196) ==")
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import nokia_theme_res  # antes faltaba aca: la build completa moria con NameError
     res = bytearray(extract_pac_entry(FOX_PAC, "mmi_res_240X320.bin"))
     nokia_theme_res.apply_fox_new_app_icons_to_res(res)
     OUT_MMI_RES.write_bytes(bytes(res))

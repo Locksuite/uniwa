@@ -594,6 +594,13 @@ SmsV2Store *sms_v2_store(void) {
             return PNULL;
         }
         sdk_SCI_MEMCLR(st, (uint32)sizeof(SmsV2Store));
+        st->threads = (SmsV2ThreadSummary *)sdk_SCI_ALLOCA(SMSV2_THREADS_BYTES, __FILE__, __LINE__);
+        if (!st->threads || ((uint32)st->threads & 3u) != 0u) {
+            if (st->threads) sdk_SCI_FREE(st->threads, __FILE__, __LINE__);
+            sdk_SCI_FREE(st, __FILE__, __LINE__);
+            return PNULL;
+        }
+        sdk_SCI_MEMCLR(st->threads, SMSV2_THREADS_BYTES);
         rt->store      = st;
         rt->threads    = st->threads;
         rt->list_order = st->list_order;

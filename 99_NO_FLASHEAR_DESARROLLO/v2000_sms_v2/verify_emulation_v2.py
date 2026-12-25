@@ -4,8 +4,9 @@ import struct
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
+from unicorn.arm_const import UC_ARM_REG_R5, UC_ARM_REG_R7
 
-ROOT = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2")
+ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -315,7 +316,27 @@ def run_all_tests():
         emu.call_thumb(s["sms_v2_hook_set_folder_nibble_fast"], rid, (rid % 5) + 1)
         assert emu.call_thumb(s["sms_v2_nv17_get_nibble"], rid) == (rid % 5) + 1
     assert emu.r_u32(0x81AD0894) == 0x53563231
-    print("  PASS: NV[8] + NV[17] up to 1499!")
+
+    # 5.o acceso a NV17: rutina de borrado de Stock (0x880B61E0..EC, rec_id en r5, resultado en r0)
+    for rid in (0, 1, 7, 187, 188, 199, 200, 1499):
+        for fld in (0, 3, 0xF):
+            emu.call_thumb(s["sms_v2_hook_set_folder_nibble_fast"], rid, fld)
+            emu.uc.reg_write(UC_ARM_REG_R5, rid)
+            emu.uc.reg_write(UC_ARM_REG_R7, 0x81ACE958)
+            got = emu.call_thumb(0x880B61E0, until=0x880B61EC)
+            assert got == fld, f"Borrado SMS: carpeta rec={rid} -> {got}, esperaba {fld}"
+            assert emu.uc.reg_read(UC_ARM_REG_R5) == rid
+
+    # MMISMS_CreateOrderList real de Stock con la capacidad V3: 1500 ME + 2x100 SIM + 60 = 1760 nodos
+    ol_emu = MocorEmu()
+    assert ol_emu.call_thumb(0x88B3C52E, 1760) == 1
+    assert ol_emu.alloc_ex_calls == [(1760 * 120, 0x44444444)], f"OrderList pool: {ol_emu.alloc_ex_calls}"
+    node, seen = ol_emu.r_u32(0x81ACE93C + 8), 0
+    while node:
+        node, seen = ol_emu.r_u32(node), seen + 1
+        assert seen <= 1760, "Lista libre de OrderList con ciclo"
+    assert seen == 1760, f"OrderList: {seen} nodos encadenados, esperaba 1760"
+    print("  PASS: NV[8] + NV[17] up to 1499, borrado (0x880B61E0) y OrderList 1760 nodos en heap dinamico!")
 
     print("=== [TEST 3] Normalization, RTC Recovery & Colleague Extra Hooks (0x8836F6D2/88390930/885C88E2/885C8B82/88388FF0) ===")
     kbuf = emu.alloc(32)
@@ -469,8 +490,10 @@ def run_all_tests():
     print("=== [TEST 5] Nokia UX Upgrades (Quick Templates, Emoticons, Multi-Tap Search & Empty State) ===")
     thr_ctrl = next(c for c in reversed(list(emu.ctrls.values())) if c["win"] == WIN_THREAD)
     thr_ctrl["text"] = ""
+    # Menu del hilo en V3: 0 Enviar, 1 Dictar por voz, 2 Insertar plantilla, 3 Insertar emoticono
     emu.send_win_msg(WIN_THREAD, 0xFA16)
     emu.send_win_msg(WIN_OPT, 0xF021)
+    emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA1B)
     assert WIN_OPT in emu.open_wins
@@ -481,6 +504,7 @@ def run_all_tests():
 
     emu.send_win_msg(WIN_THREAD, 0xFA16)
     emu.send_win_msg(WIN_OPT, 0xF021)
+    emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA1B)

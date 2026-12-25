@@ -297,6 +297,12 @@ void sms_v2_hook_set_folder_nibble_fast(uint16 rec_id, uint32 folder) {
     sms_v2_nv17_set_nibble(rec_id, (uint8)(folder & 0x0Fu));
 }
 
+/* 5.o acceso a NV17: la rutina de borrado de Stock (0x880b61e0) leia nv17[rec] como uint32[200].
+ * Con nibbles y rec_id hasta 1499 leia otro dato y no limpiaba la carpeta del SMS borrado. */
+uint32 sms_v2_hook_get_folder_nibble(uint16 rec_id) {
+    return (uint32)sms_v2_nv17_get_nibble(rec_id);
+}
+
 /* Safe replacement for stock MMISMS_SetSmsLockByList (0x88b3d910) avoiding stack bloat */
 uint32 sms_v2_hook_nv8_lock_list(MMISMS_STATE_T *st, uint32 is_lock) {
     uint8 *nv8 = (uint8 *)sdk_SCI_ALLOCA(200u, __FILE__, __LINE__);
