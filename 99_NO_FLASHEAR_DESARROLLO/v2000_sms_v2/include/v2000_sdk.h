@@ -426,7 +426,6 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_MakeCall          ((uint32 (*)(uint32 dual_sys, const uint8 *num_ascii, uint16 len, uint32 a3, uint32 a4, uint32 a5, uint32 a6, uint32 a7))0x88349f17u)
 #define sdk_MMISMS_SaveNumToPB ((void  (*)(const MMISMS_STATE_T *st, const char *ascii_num))0x88389411u)
 #define sdk_UpdateSmsIcon     ((void   (*)(uint32 flag))0x885e9041u)
-#define sdk_UpdateUnreadUI    ((void   (*)(uint32 rec_id_or_zero))0x88b3c389u)
 #define sdk_MainMenu_GetStaticItemData ((uint32 (*)(uint32 menu_id, uint32 group_id, void *out))0x8839fcc9u)
 
 /* Stock native sub-windows callable straight from Thread List Options / Settings */
