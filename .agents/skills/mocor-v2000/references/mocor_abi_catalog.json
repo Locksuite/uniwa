@@ -1014,11 +1014,11 @@
       "addr": "0x88b3c388",
       "call_addr": "0x88b3c389",
       "mode": "thumb",
-      "macro": "sdk_UpdateUnreadUI",
-      "name": "MMISMS_UpdateUnreadOrder",
-      "signature": "void UpdateUnreadUI(uint32 rec_id_or_zero)",
+      "macro": "sdk_UnlinkOrder",
+      "name": "MMISMS_UnlinkOrder",
+      "signature": "uint32 MMISMS_UnlinkOrder(MMISMS_STATE_T *st)",
       "category": "sms_mmi",
-      "notes": "elige la sublista por el estado del flag, limpia el nodo y lo devuelve al pool. Probada en Unicorn (lista_real.py)"
+      "notes": "corregida 2026-12-25: recibe un NODO, no un rec_id. Elige la sublista por el estado del flag, limpia el nodo y lo devuelve al pool. Probada en Unicorn (lista_real.py)"
     },
     {
       "addr": "0x88b7241c",
