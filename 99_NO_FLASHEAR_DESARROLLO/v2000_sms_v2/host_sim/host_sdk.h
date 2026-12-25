@@ -79,6 +79,9 @@ void   host_close_all(void);
 int    host_prompts(void);                           /* avisos nativos de SMS nuevo mostrados */
 void   host_pump(void);
 void   host_tick(uint32 ms);
+uint32 host_ms(void);
+void   host_heap_limit(uint32 bytes);              /* 0 = sin limite */
+extern uint8 host_nv_falla;                        /* 1 = la memoria NV no guarda */
 uint32 host_top_win(void);
 int    host_win_depth(void);
 

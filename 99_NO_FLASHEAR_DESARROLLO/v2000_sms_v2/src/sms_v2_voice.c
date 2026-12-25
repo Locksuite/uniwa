@@ -199,6 +199,15 @@ static void draw_voice_screen(void) {
                 l1 = "El micr\xC3\xB3" "fono est\xC3\xA1" " ocupado";
                 l2 = "Cerr\xC3\xA1" " la llamada o la grabaci\xC3\xB3" "n";
                 csk = w_again;
+            } else if (rt->voice_err == VOICE_ERR_KEY) {
+                l1 = "El servidor no te reconoce";
+                l2 = "Ped\xC3\xAD" " otro SMS de configuraci\xC3\xB3" "n";
+                l3 = "y activ\xC3\xA1" " el dictado de nuevo.";
+                csk = w_again;
+            } else if (rt->voice_err == VOICE_ERR_MEM) {
+                l1 = "No hay memoria libre";
+                l2 = "Apag\xC3\xA1" " y prend\xC3\xA9" " el tel\xC3\xA9" "fono";
+                csk = w_again;
             } else {
                 l1 = (rt->voice_err == VOICE_ERR_NET) ? "No hay conexi\xC3\xB3" "n" : "No se pudo transcribir";
                 l2 = "Tu audio est\xC3\xA1" " guardado.";
@@ -353,6 +362,7 @@ static uint32 voice_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             } else if (rt->voice_state == VOICE_ERROR) {
                 rt->voice_retries = 0u;
                 if (rt->voice_err == VOICE_ERR_NO_SPEECH || rt->voice_err == VOICE_ERR_MIC ||
+                    rt->voice_err == VOICE_ERR_KEY || rt->voice_err == VOICE_ERR_MEM ||
                     !voice_resend(rt, win_id)) {
                     voice_start_recording(rt, win_id);
                 }
@@ -378,6 +388,11 @@ static uint32 voice_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
         case MSG_KEYDOWN_RED:
             msdk_mmk_close_win(MMI_WIN_ID(win_id));
             return 1u;
+
+        case MSG_LOSE_FOCUS:
+            /* Entro una llamada, una alarma o un aviso: soltar el microfono ya y escribir lo que se dijo */
+            if (rt->voice_state == VOICE_RECORDING) voice_finish_recording(rt, win_id);
+            break;
 
         case MSG_CLOSE_WINDOW:
             if (rt->voice_state == VOICE_RECORDING || rt->voice_state == VOICE_TRANSCRIBING ||

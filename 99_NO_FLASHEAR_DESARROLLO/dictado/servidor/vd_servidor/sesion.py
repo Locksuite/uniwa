@@ -12,7 +12,8 @@ from .cripto import CLARO_MAX, MAGIA, REG_MAX, Canal, RegistroInvalido, claves_s
 M_START, M_AUDIO, M_FIN, M_CANCEL, M_GOT, M_PING = range(1, 7)
 M_READY, M_START_OK, M_ACK, M_ESTADO, M_RESULT, M_ERROR, M_PONG = range(0x81, 0x88)
 E_SIN_VOZ, E_MOTORES, E_PROTOCOLO, E_CRC = 1, 2, 3, 4
-TEXTO_MAX = 640
+TEXTO_MAX = 1600            # letras UTF-16 en total, igual que VD_TEXTO_MAX del telefono
+PARTE_MAX = 640
 
 RECIBIENDO, COMPLETO, HECHO, SIN_VOZ = "recibiendo", "completo", "hecho", "sin_voz"
 
@@ -212,8 +213,11 @@ class Sesion:
 
     def resultado(self, d: Dictado) -> bytes:
         u = d.texto.encode("utf-16-le")[:TEXTO_MAX * 2]
-        assert len(u) + 5 <= CLARO_MAX
-        return self.tx.cifrar(struct.pack("<BBBH", M_RESULT, 0, 0, len(u) // 2) + u)
+        if len(u) >= 2 and 0xD8 <= u[-1] <= 0xDB:       # no dejar medio caracter al final
+            u = u[:-2]
+        trozos = [u[i:i + PARTE_MAX * 2] for i in range(0, len(u), PARTE_MAX * 2)] or [b""]
+        return b"".join(self.tx.cifrar(struct.pack("<BBBH", M_RESULT, i, len(trozos), len(t) // 2) + t)
+                        for i, t in enumerate(trozos))
 
     def fallo(self, d: Dictado) -> bytes:
         return self._error(E_SIN_VOZ, False) if d.estado == SIN_VOZ else self._error(E_MOTORES, True)

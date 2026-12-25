@@ -34,6 +34,14 @@ def claves_sesion(psk: bytes, device_id: bytes, nonce_c: bytes, nonce_s: bytes) 
     return hchacha20(k, b"c2s".ljust(16, b"\0")), hchacha20(k, b"s2c".ljust(16, b"\0"))
 
 
+def claves_telefono(secreto: bytes) -> tuple[bytes, bytes]:
+    """(id de 8 bytes, psk de 32) a partir de los 16 bytes que viajan en el SMS de configuracion.
+    Es lo mismo que vd_conf_claves() del telefono."""
+    if len(secreto) != 16:
+        raise ValueError("el secreto son 16 bytes")
+    return hchacha20(secreto * 2, b"VD1\0id".ljust(16, b"\0"))[:8], hchacha20(secreto * 2, b"VD1\0k".ljust(16, b"\0"))
+
+
 class RegistroInvalido(Exception):
     pass
 

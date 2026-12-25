@@ -56,8 +56,12 @@ static HBlk *g_free = NULL;
 static uint8 *g_heap_top = (uint8 *)HEAP_BASE;
 static uint8 *g_node_top = (uint8 *)NODE_BASE;
 
+static uint32 g_heap_tope = 0; /* >0: los pedidos que dejarian mas que esto en uso fallan */
+void host_heap_limit(uint32 bytes) { g_heap_tope = bytes; }
+
 static void *heap_alloc(uint32 sz) {
     sz = (sz + 15u) & ~15u;
+    if (g_heap_tope && g_st.heap_live + sz > g_heap_tope) return NULL;
     HBlk **pp = &g_free;
     while (*pp) {
         if ((*pp)->size >= sz) {
@@ -412,8 +416,13 @@ uint8 host_NV_ReadSmsItem(uint16 rec, MMISMS_NV_RECORD_T *out) {
     return 1;
 }
 
+/* Items NV propios (configuracion del dictado) */
+static struct { uint16 id, len; uint8 b[256]; } g_nvx[4];
+uint8 host_nv_falla = 0;
+
 uint32 host_EFS_NvRead(uint16 id, uint16 len, void *buf) {
     g_st.efs_reads++;
+    for (int i = 0; i < 4; i++) if (g_nvx[i].id == id && id && g_nvx[i].len == len) { memcpy(buf, g_nvx[i].b, len); return 0; }
     if (id >= NV_SMS_BASE_ME_ID && id < NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2 && len >= 0xD0) {
         uint16 rec = (uint16)(id - NV_SMS_BASE_ME_ID);
         if (!g_rec_owner[rec]) return 1;
@@ -426,6 +435,11 @@ uint32 host_EFS_NvRead(uint16 id, uint16 len, void *buf) {
 
 uint32 host_EFS_NvWrite(uint16 id, uint16 len, const void *buf, uint8 async) {
     (void)async;
+    if ((id < NV_SMS_BASE_ME_ID || id >= NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2) && len <= 256) {
+        if (host_nv_falla) return 1;
+        for (int i = 0; i < 4; i++) if (g_nvx[i].id == id || !g_nvx[i].id) { g_nvx[i].id = id; g_nvx[i].len = len; memcpy(g_nvx[i].b, buf, len); return 0; }
+        return 1;
+    }
     if (id >= NV_SMS_BASE_ME_ID && id < NV_SMS_BASE_ME_ID + MMISMS_MAX_ME_NUM_V2 && len >= 0xD0) {
         memcpy(g_rec_tag[id - NV_SMS_BASE_ME_ID], (const uint8 *)buf + 0xC8, 8);
         return 0;
@@ -911,11 +925,15 @@ void host_pump(void) {
     exit(3);
 }
 
+extern void host_dictado_10ms(void) __attribute__((weak)); /* host_dictado.c: microfono y avisos de red */
+uint32 host_ms(void) { return g_ms; }
+
 void host_tick(uint32 ms) {
     uint32 end = g_ms + ms;
     while (g_ms < end) {
         g_ms += 10;
         if (g_ms % 1000 == 0) g_now++;
+        if (host_dictado_10ms) host_dictado_10ms();
         for (int i = 0; i < 16; i++) {
             if (g_tmr[i].used && g_tmr[i].next_ms <= g_ms) {
                 static uint8 idb[16];
@@ -1035,6 +1053,8 @@ void host_init(uint32 now) {
         fprintf(stderr, "No se pudo mapear la RAM fija de MOCOR (compilar con -m32)\n");
         exit(2);
     }
+    /* Punteros globales del kernel (codecs de audio): fuera de la RAM fija de arriba */
+    (void)mmap((void *)0x81700000u, 0x10000u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     g_now = now;
     font_load();
     draw_native_statusbar();

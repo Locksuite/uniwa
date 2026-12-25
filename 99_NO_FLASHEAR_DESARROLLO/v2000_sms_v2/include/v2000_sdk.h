@@ -435,6 +435,33 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_SFS_ReadFile      ((uint32 (*)(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ov))0x883526abu)
 #define sdk_SFS_WriteFile     ((uint32 (*)(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ov))0x88352701u)
 
+/* --- Dictado por 4G: microfono, datos moviles y sockets -------------------------------------------
+ * Direcciones del Stock V05 trazadas en el binario y ejecutadas en Unicorn con el codigo real del
+ * firmware (herramientas en dictado/verificacion/). Las pares son veneers ARM: se llaman sin bit 0.
+ * Solo las usa src/sms_v2_voice_red.c, y solo si el dictado esta configurado. */
+#define sdk_PDP_Active        ((uint32 (*)(const void *info_0x6c))0x88b093ffu)
+#define sdk_PDP_Deactive      ((uint32 (*)(uint32 app_handler))0x88b095cbu)
+#define sdk_PDP_LinkIndex     ((uint32 (*)(uint32 dual_sys))0x887e3655u)
+#define sdk_PDP_LinkItem      ((const uint8 *(*)(uint32 dual_sys, uint32 index))0x8808d25bu)
+#define sdk_sock_socket       ((uint32 (*)(uint32 family, uint32 type, uint32 proto, uint32 netid))0x8832f533u)
+#define sdk_sock_setsockopt   ((int32  (*)(uint32 so, uint32 name, void *val))0x8832f8bdu)
+#define sdk_sock_connect      ((int32  (*)(uint32 so, const void *addr, uint32 len))0x8832f885u)
+#define sdk_sock_send         ((int32  (*)(uint32 so, const void *buf, uint32 len, uint32 flags))0x8832f917u)
+#define sdk_sock_recv         ((int32  (*)(uint32 so, void *buf, uint32 len, uint32 flags))0x8832f8f7u)
+#define sdk_sock_errno        ((int32  (*)(uint32 so))0x8832f949u)
+#define sdk_sock_close        ((int32  (*)(uint32 so))0x8832f945u)
+#define sdk_gethostbyname_ext ((const uint8 *(*)(const char *name, uint32 netid))0x8832f2bdu)
+#define sdk_AUDIO_CreateRec   ((uint32 (*)(uint32 codec, uint32 a1, uint32 dev, uint32 a3, void *buf, uint32 len, uint32 a6, uint32 a7, uint32 a8))0x883513fcu)
+#define sdk_AUDIO_Play        ((uint32 (*)(uint32 h, uint32 zero))0x8835142cu)
+#define sdk_AUDIO_Stop        ((uint32 (*)(uint32 h))0x88351424u)
+#define sdk_AUDIO_Close       ((uint32 (*)(uint32 h))0x8835145cu)
+#define sdk_AUDIO_GetObject   ((uint32 *(*)(uint32 h))0x8809e32cu)
+#define sdk_AUDIO_GetDevice   ((uint32 *(*)(uint32 hdev))0x8809e344u)
+#define sdk_GetTickMs         ((uint32 (*)(void))0x8809e414u)
+#define sdk_AllowTurnOffBackLight ((void (*)(uint32 allow))0x88aa9fdfu)
+#define V2000_HCODEC_NULL_PTR ((const volatile uint32 *)0x81703cb4u)   /* "NULL_CODEC" */
+#define V2000_HDEV_REC_PTR    ((const volatile uint32 *)0x81703cf8u)   /* "ARMVB_RECORD" */
+
 /* Simulador host (x86 -m32): redirige cada sdk_X a host_X. Sin efecto en el build ARM. */
 #ifdef V2000_HOST_SIM
 #include "host_sdk_override.h"

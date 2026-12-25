@@ -1,0 +1,581 @@
+#include "sms_v2.h"
+
+/* =========================================================================
+ * Dictado por 4G: backend 3 (SMSV2_VOICE_BACKEND_RED) para el Stock V05.
+ *
+ * Une la pantalla de dictado (sms_v2_voice.c) con el cliente VD1 (src/voz/vd_client.c), que graba,
+ * cifra, manda y reintenta solo. Aca estan las tres piezas que dependen del telefono:
+ *   - microfono: NULL_CODEC + ARMVB_RECORD, la via del grabador de video nativo, a 16 kHz
+ *   - datos moviles (PDP) y sockets TCP sin bloquear
+ *   - la configuracion: llega en un SMS (vd_conf.h) y queda guardada en un item NV propio
+ *
+ * Sin configuracion guardada, available() da 0 y no se llama a NINGUNA API de audio ni de red.
+ * Todo corre en la tarea MMI con el timer de 100 ms de la pantalla, salvo mic_isr.
+ * Memoria: se pide al empezar a grabar y se devuelve al terminar. Cero .data/.bss.
+ * ========================================================================= */
+#if SMSV2_VOICE_BACKEND == SMSV2_VOICE_BACKEND_RED
+#include "voz/vd_client.h"
+#include "voz/vd_conf.h"
+
+#define RED_NV_ID        0xC9D0u        /* libre: SMS 0xC380..0xC95B, agenda 0xCB50..0xCF48 */
+#define RED_NV_MAGIA     0x31434456u    /* "VDC1" */
+#define RED_APP          0x30u          /* identificador propio ante MMIPDP (los nativos usan 1..0x2C) */
+
+#define PCM_CAP          31200u         /* muestras: ~2 s a 16 kHz */
+#define PCM_COLA         320u           /* bloque maximo que entrega el driver (siempre fueron 160) */
+#define PCM_PARAM        320u           /* zona aparte para el parametro "buffer" de AUDIO_Create */
+#define PCM_TOTAL        (PCM_CAP + PCM_COLA + PCM_PARAM)
+_Static_assert(PCM_TOTAL * 2u < 64000u, "anillo de microfono");
+
+#define PDP_NO           0u
+#define PDP_PIDE         1u
+#define PDP_SI           2u
+
+#define CON_NADA         0u
+#define CON_ESPERA       1u             /* faltan los datos moviles */
+#define CON_DNS          2u
+#define CON_ABRE         3u
+#define CON_LISTA        4u
+#define CON_MAL          5u
+
+#define SIN_SOCKET       0xFFFFFFFFu
+#define ERR_ESPERAR      35             /* EWOULDBLOCK */
+#define ERR_EN_CURSO     36             /* EINPROGRESS */
+#define ERR_SIN_LUGAR    55             /* ENOBUFS */
+#define ERR_YA_CONECTADO 56             /* EISCONN */
+#define SO_SIN_BLOQUEO   0x1014u
+
+typedef struct {
+    uint32 magia;
+    VdConf conf;
+    uint32 crc;
+} RedNv;
+_Static_assert(sizeof(RedNv) == 128u, "RedNv");
+
+typedef struct {
+    VdClient c;                 /* primero: necesita alineacion de 4 */
+    VdConf   conf;
+    uint8   *ring;
+
+    /* microfono */
+    uint32   h_rec;
+    uint32  *dev;
+    uint32   cb_reg;
+    int16   *pcm;
+    volatile uint32 pcm_w, pcm_r;   /* contadores: escribe la interrupcion, lee la MMI */
+    uint32   pcm_pw, pcm_pr;        /* posiciones dentro del anillo */
+    volatile uint32 perdidas;
+    volatile uint8 mic_on;
+
+    /* datos moviles */
+    volatile uint8 pdp;
+    volatile uint8 pdp_mal;     /* el ultimo intento fallo o se corto */
+    uint8    sim, sims_mal;
+    uint8    con, ep, luz, intentos;
+    volatile uint32 netid;
+    uint32   turno;             /* distingue los avisos de una sesion vieja */
+    uint32   t_pdp, t_pdp_prox;
+    char     apn[36], usuario[36], clave[36];
+
+    /* socket */
+    uint32   so;
+    uint32   t_dns;
+    uint32   ip[VD_CONF_HOSTS]; /* en orden de red; 0 = sin resolver */
+    uint32   t_online;
+} VoiceRed;
+
+/* ---------------- Estado en el Runtime ---------------- */
+static VoiceRed *red(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    return rt ? (VoiceRed *)rt->voice_red : (VoiceRed *)PNULL;
+}
+
+/* ---------------- Configuracion ---------------- */
+static uint32 nv_crc(const RedNv *n) { return ~vd_crc32(0xFFFFFFFFu, (const uint8 *)n, (uint32)sizeof(*n) - 4u); }
+
+static uint8 conf_leer(VdConf *o) {
+    RedNv n;
+    sdk_SCI_MEMCLR(&n, (uint32)sizeof(n));
+    if (sdk_EFS_NvRead(RED_NV_ID, (uint16)sizeof(n), &n) != 0u) return 0u;
+    if (n.magia != RED_NV_MAGIA || n.crc != nv_crc(&n) || n.conf.n == 0u || n.conf.n > VD_CONF_HOSTS) return 0u;
+    sdk_SCI_MEMCPY(o, &n.conf, (uint32)sizeof(*o));
+    return 1u;
+}
+
+uint8 sms_v2_voice_cfg_is(const wchar *t, uint16 n) { return vd_conf_es(t, n); }
+
+/* Valida el SMS y arma "servidor:puerto" para mostrar. guardar = 1: ademas lo deja activo */
+uint8 sms_v2_voice_cfg_apply(const wchar *t, uint16 n, wchar *host_out, uint16 cap, uint8 guardar) {
+    RedNv v;
+    sdk_SCI_MEMCLR(&v, (uint32)sizeof(v));
+    if (!vd_conf_leer(t, n, &v.conf)) return 0u;
+    if (host_out && cap > 0u) {
+        uint16 i = 0u;
+        while (v.conf.host[0][i] && i + 1u < cap) { host_out[i] = (wchar)(uint8)v.conf.host[0][i]; i++; }
+        host_out[i] = 0u;
+    }
+    if (!guardar) return 1u;
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return 0u;
+    v.magia = RED_NV_MAGIA;
+    v.crc = nv_crc(&v);
+    rt->voice_cfg = 0u; /* volver a leerlo de la memoria: si no se guardo, no decir que si */
+    if (sdk_EFS_NvWrite(RED_NV_ID, (uint16)sizeof(v), &v, 0u) != 0u) return 0u;
+    return sms_v2_voice_ready();
+}
+
+/* ---------------- Microfono ----------------
+ * Corre en INTERRUPCION, cada 160 muestras (10 ms): copiar, avanzar el indice y nada mas. */
+static uint32 mic_isr(uint32 n) {
+    SmsV2Runtime *rt = *(SmsV2Runtime * volatile *)SMSV2_RT_PTR_ADDR;
+    VoiceRed *r = rt ? (VoiceRed *)rt->voice_red : (VoiceRed *)PNULL;
+    if (!r || !r->mic_on || n == 0u || n > PCM_COLA) return 0u;
+    uint32 w = r->pcm_w;
+    if (w - r->pcm_r + n > PCM_CAP) { r->perdidas += n; return 0u; }
+    uint32 p = r->pcm_pw, bytes = 0u;
+    ((void (*)(int16 *, int16 *, uint32, uint32 *))r->dev[0x100u / 4u])(&r->pcm[p], (int16 *)PNULL, n, &bytes);
+    if (bytes / 2u < n) n = bytes / 2u;
+    p += n;
+    if (p >= PCM_CAP) { /* lo que paso del final va al principio */
+        p -= PCM_CAP;
+        for (uint32 i = 0u; i < p; i++) r->pcm[i] = r->pcm[PCM_CAP + i];
+    }
+    r->pcm_pw = p;
+    __asm__ volatile("" ::: "memory");
+    r->pcm_w = w + n;
+    return 0u;
+}
+
+static void o_mic_stop(void *u) { /* mismo orden que el grabador nativo: parar, sacar el aviso, cerrar */
+    VoiceRed *r = (VoiceRed *)u;
+    if (r->h_rec) {
+        (void)sdk_AUDIO_Stop(r->h_rec);
+        if (r->cb_reg) ((uint32 (*)(uint32))r->dev[0xFCu / 4u])(r->cb_reg);
+        (void)sdk_AUDIO_Close(r->h_rec);
+    }
+    r->mic_on = 0u;
+    r->h_rec = 0u;
+    r->cb_reg = 0u;
+}
+
+static int32 o_mic_start(void *u, uint32 hz) {
+    VoiceRed *r = (VoiceRed *)u;
+    uint32 codec = *V2000_HCODEC_NULL_PTR, hdev = *V2000_HDEV_REC_PTR;
+    r->pcm_w = 0u; r->pcm_r = 0u; r->pcm_pw = 0u; r->pcm_pr = 0u; r->perdidas = 0u;
+    r->cb_reg = 0u;
+    if (!codec || !hdev) return -1;
+    r->h_rec = sdk_AUDIO_CreateRec(codec, 0u, hdev, 0u, &r->pcm[PCM_CAP + PCM_COLA], 0x140u, 0u, 0u, 0u);
+    if (!r->h_rec) return -1;
+    uint32 *obj = sdk_AUDIO_GetObject(r->h_rec);
+    r->dev = obj ? sdk_AUDIO_GetDevice(obj[2]) : (uint32 *)PNULL;
+    if (!r->dev || !r->dev[0xF8u / 4u] || !r->dev[0xFCu / 4u] || !r->dev[0x100u / 4u]) {
+        (void)sdk_AUDIO_Close(r->h_rec);
+        r->h_rec = 0u;
+        return -1;
+    }
+    r->mic_on = 1u;
+    r->cb_reg = ((uint32 (*)(uint32 (*)(uint32)))r->dev[0xF8u / 4u])(mic_isr);
+    if (r->cb_reg) {
+        obj[0x238u / 4u] = hz;
+        if (sdk_AUDIO_Play(r->h_rec, 0u) == 0u) return 0;
+        ((uint32 (*)(uint32))r->dev[0xFCu / 4u])(r->cb_reg);
+    }
+    r->mic_on = 0u;
+    (void)sdk_AUDIO_Close(r->h_rec);
+    r->h_rec = 0u;
+    r->cb_reg = 0u;
+    return -1;
+}
+
+static int32 o_mic_read(void *u, int16 *o, uint32 max) {
+    VoiceRed *r = (VoiceRed *)u;
+    uint32 hay = r->pcm_w - r->pcm_r;
+    __asm__ volatile("" ::: "memory");
+    if (hay > max) hay = max;
+    if (hay > PCM_CAP - r->pcm_pr) hay = PCM_CAP - r->pcm_pr;
+    for (uint32 i = 0u; i < hay; i++) o[i] = r->pcm[r->pcm_pr + i];
+    r->pcm_pr += hay;
+    if (r->pcm_pr >= PCM_CAP) r->pcm_pr = 0u;
+    __asm__ volatile("" ::: "memory");
+    r->pcm_r += hay;
+    return (int32)hay;
+}
+
+/* ---------------- Datos moviles ---------------- */
+static uint8 campo(char *o, const uint8 *item, uint32 pos, uint32 pos_n) {
+    uint32 n = item[pos_n], i = 0u;
+    if (n > 31u) n = 31u;
+    while (i < n && item[pos + i] > 0x20u && item[pos + i] < 0x7Fu) { o[i] = (char)item[pos + i]; i++; }
+    o[i] = '\0';
+    return (uint8)i;
+}
+
+static uint8 empieza(const char *a, const char *b) { while (*b) { if (*a++ != *b++) return 0u; } return 1u; }
+
+/* APN del perfil elegido en el telefono; si no sirve para internet, el primero de la SIM que sirva */
+static uint8 apn_de(VoiceRed *r, uint32 sim) {
+    uint32 idx = sdk_PDP_LinkIndex(sim);
+    for (uint32 k = 0u; k < 12u; k++) {
+        const uint8 *it = sdk_PDP_LinkItem(sim, (k == 0u) ? idx : k - 1u);
+        if (!it || !campo(r->apn, it, 0xD7u, 0xF6u)) continue;
+        if (empieza(r->apn, "ims") || empieza(r->apn, "blocked") || empieza(r->apn, "blk") || empieza(r->apn, "mms")) continue;
+        (void)campo(r->usuario, it, 0x97u, 0xB6u);
+        (void)campo(r->clave, it, 0xB7u, 0xD6u);
+        return 1u;
+    }
+    return 0u;
+}
+
+/* Aviso de MMIPDP. Puede llegar antes de que Active() vuelva, o tarde, con el dictado ya cerrado */
+static void pdp_aviso(const uint32 *m) {
+    VoiceRed *r = red();
+    if (!r || !m || m[0] != RED_APP || m[4] != r->turno) return;
+    if (m[3] == 2u && m[5] == 0u) {
+        r->netid = m[1];
+        r->pdp = PDP_SI;
+        r->pdp_mal = 0u;
+    } else {
+        r->pdp = PDP_NO;
+        r->pdp_mal = 1u;
+    }
+}
+
+static void pdp_pedir(VoiceRed *r, uint32 t) {
+    uint32 info[0x6Cu / 4u];
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!sdk_IsSimOk(r->sim) && sdk_IsSimOk(r->sim ^ 1u)) r->sim ^= 1u;
+    r->t_pdp = t;
+    r->pdp_mal = 0u;
+    if (!rt || !apn_de(r, r->sim)) { r->pdp_mal = 1u; return; }
+    sdk_SCI_MEMCLR(info, (uint32)sizeof(info));
+    info[0] = RED_APP;
+    info[1] = (uint32)r->apn;
+    info[2] = r->usuario[0] ? (uint32)r->usuario : 0u;
+    info[3] = r->clave[0] ? (uint32)r->clave : 0u;
+    info[4] = r->sim;
+    info[0x54u / 4u] = 3u;                  /* prioridad comun */
+    info[0x5Cu / 4u] = (uint32)pdp_aviso;
+    r->turno = ++rt->voice_turno;
+    info[0x60u / 4u] = r->turno;
+    info[0x64u / 4u] = 2u;
+    r->pdp = PDP_PIDE;                      /* antes de llamar: el aviso puede llegar adentro */
+    if (!sdk_PDP_Active(info) && r->pdp == PDP_PIDE) { r->pdp = PDP_NO; r->pdp_mal = 1u; }
+}
+
+static void pdp_soltar(VoiceRed *r) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!r->turno) return;                  /* nunca se pidieron datos */
+    if (rt) r->turno = ++rt->voice_turno;   /* lo que avise de aca en mas ya no cuenta */
+    (void)sdk_PDP_Deactive(RED_APP);        /* sin sesion no hace nada */
+    r->pdp = PDP_NO;
+}
+
+static void pdp_paso(VoiceRed *r, uint32 t) {
+    if (r->pdp == PDP_SI) {
+        r->sims_mal = 0u;
+        if (r->intentos < 5u) return;
+        r->pdp_mal = 1u;        /* dice que hay datos pero nada conecta: pedirlos de nuevo */
+    }
+    if (r->pdp == PDP_PIDE) {
+        if ((int32)(t - r->t_pdp) < 40000) return;
+        r->pdp_mal = 1u;
+    }
+    if (r->pdp_mal) { /* esperar un poco y probar con la otra SIM, si esta */
+        pdp_soltar(r);          /* que MMIPDP no guarde el pedido viejo */
+        r->pdp_mal = 0u;
+        r->intentos = 0u;
+        if (r->con != CON_NADA) r->con = CON_MAL;
+        if (r->sims_mal < 5u) r->sims_mal++;
+        r->t_pdp_prox = t + 1000u * r->sims_mal;
+        if (sdk_IsSimOk(r->sim ^ 1u)) r->sim ^= 1u;
+        return;
+    }
+    if ((int32)(t - r->t_pdp_prox) >= 0) {
+        pdp_pedir(r, t);
+        if (r->pdp == PDP_SI) vd_net_ready(&r->c);
+    }
+}
+
+/* ---------------- Sockets (sin bloquear) ---------------- */
+static void o_net_close(void *u) {
+    VoiceRed *r = (VoiceRed *)u;
+    if (r->so != SIN_SOCKET) (void)sdk_sock_close(r->so);
+    r->so = SIN_SOCKET;
+    r->con = CON_NADA;
+}
+
+static int32 o_net_open(void *u, uint8 ep) {
+    VoiceRed *r = (VoiceRed *)u;
+    o_net_close(u);
+    r->ep = (ep < r->conf.n) ? ep : 0u;
+    r->con = CON_ESPERA;
+    if (r->pdp == PDP_SI && r->intentos < 200u) r->intentos++; /* conexiones seguidas sin exito */
+    return 0;
+}
+
+static uint32 dns(VoiceRed *r, uint32 t) { /* 0 = todavia no */
+    uint8 b[4];
+    uint32 ip = 0u;
+    if (vd_conf_ipv4(r->conf.host[r->ep], b)) {
+        sdk_SCI_MEMCPY(&ip, b, 4u);
+        return ip;
+    }
+    if (r->ip[r->ep]) return r->ip[r->ep];
+    if ((int32)(t - r->t_dns) < 0) return 0u;
+    r->t_dns = t + 2000u; /* el ritmo de los clientes nativos */
+    const uint8 *he = sdk_gethostbyname_ext(r->conf.host[r->ep], r->netid);
+    if (!he) return 0u;
+    const uint8 * const *lista = *(const uint8 * const * const *)(he + 0x18u);
+    if (!lista || !lista[0]) return 0u;
+    for (uint32 i = 0u; i < 4u; i++) b[i] = lista[0][i];
+    sdk_SCI_MEMCPY(&ip, b, 4u);
+    r->ip[r->ep] = ip;
+    return ip;
+}
+
+static int32 o_net_state(void *u) {
+    VoiceRed *r = (VoiceRed *)u;
+    uint32 t = sdk_GetTickMs();
+    if (r->con == CON_LISTA) return 1;
+    if (r->con == CON_MAL || r->con == CON_NADA) return -1;
+    if (r->pdp != PDP_SI) return 0;
+    if (r->con == CON_ESPERA) { r->con = CON_DNS; r->t_dns = t; }
+    if (r->con == CON_DNS) {
+        if (!dns(r, t)) return 0;
+        r->so = sdk_sock_socket(2u, 1u, 0u, r->netid);
+        if (r->so == SIN_SOCKET) { r->con = CON_MAL; return -1; }
+        /* Si no queda en modo "sin bloquear", no usarlo: connect() congelaria el telefono */
+        if (sdk_sock_setsockopt(r->so, SO_SIN_BLOQUEO, PNULL) != 0) { o_net_close(u); r->con = CON_MAL; return -1; }
+        r->con = CON_ABRE;
+    }
+    uint32 sa[4] = { 0u, 0u, 0u, 0u };
+    uint32 pto = r->conf.puerto[r->ep];
+    sa[0] = 2u | ((((pto & 0xFFu) << 8) | (pto >> 8)) << 16); /* familia, puerto en orden de red */
+    sa[1] = dns(r, t);
+    if (sdk_sock_connect(r->so, sa, 16u) == 0) { r->con = CON_LISTA; return 1; }
+    int32 e = sdk_sock_errno(r->so);
+    if (e == ERR_YA_CONECTADO) { r->con = CON_LISTA; return 1; }
+    if (e == ERR_EN_CURSO || e == ERR_ESPERAR) return 0;
+    r->ip[r->ep] = 0u; /* pudo cambiar: preguntar de nuevo */
+    r->con = CON_MAL;
+    return -1;
+}
+
+static int32 o_net_send(void *u, const uint8 *p, uint32 n) {
+    VoiceRed *r = (VoiceRed *)u;
+    if (r->con != CON_LISTA) return -1;
+    int32 k = sdk_sock_send(r->so, p, n, 0u);
+    if (k >= 0) return k;
+    int32 e = sdk_sock_errno(r->so);
+    return (e == ERR_ESPERAR || e == ERR_EN_CURSO || e == ERR_SIN_LUGAR) ? 0 : -1;
+}
+
+static int32 o_net_recv(void *u, uint8 *p, uint32 n) {
+    VoiceRed *r = (VoiceRed *)u;
+    if (r->con != CON_LISTA) return -1;
+    int32 k = sdk_sock_recv(r->so, p, n, 0u);
+    if (k > 0) return k;
+    if (k == 0) return -1; /* el servidor cerro */
+    int32 e = sdk_sock_errno(r->so);
+    return (e == ERR_ESPERAR || e == ERR_EN_CURSO) ? 0 : -1;
+}
+
+/* ---------------- Reloj y azar ---------------- */
+static uint32 o_now(void *u) { (void)u; return sdk_GetTickMs(); }
+
+/* No hace falta azar perfecto: el cliente lo pasa por un PRF con la clave, y las claves de cada
+ * conexion llevan ademas 16 bytes al azar del servidor. Alcanza con que no se repita. */
+static void o_entropy(void *u, uint8 *o, uint32 n) {
+    VoiceRed *r = (VoiceRed *)u;
+    SmsV2Runtime *rt = sms_v2_rt();
+    uint32 h = sdk_GetTickMs() ^ (sms_v2_now_rtc() * 0x9E3779B1u) ^ (rt ? (++rt->voice_turno << 20) : 0u);
+    for (uint32 i = 0u; i < 64u; i++) h = ((h << 5) | (h >> 27)) ^ (uint16)r->pcm[(r->pcm_pw + PCM_CAP - 64u + i) % PCM_CAP];
+    for (uint32 i = 0u; i < n; i++) {
+        h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+        if (h == 0u) h = 0x6D2B79F5u;
+        o[i] = (uint8)(h >> 24);
+    }
+}
+
+static const VdOps g_ops_v05 = {
+    o_net_open, o_net_state, o_net_send, o_net_recv, o_net_close, o_mic_start, o_mic_read, o_mic_stop, o_now, o_entropy
+};
+
+/* ---------------- Memoria ---------------- */
+static uint8 *pedir_ring(uint32 *n) {
+    static const uint16 kb[] = { 480u, 320u, 240u, 160u, 96u }; /* 480 KB = 60 s de voz sin señal */
+    for (uint32 i = 0u; i < sizeof(kb) / sizeof(kb[0]); i++) {
+        uint32 b = (uint32)kb[i] * 1024u;
+        uint8 *p = (uint8 *)sdk_SCI_ALLOCA(b, __FILE__, __LINE__);
+        if (!p) continue;
+        /* Que quede lugar para el resto del telefono: hay codigo nativo que se reinicia sin memoria */
+        void *resto = sdk_SCI_ALLOCA(256u * 1024u, __FILE__, __LINE__);
+        if (resto) {
+            sdk_SCI_FREE(resto, __FILE__, __LINE__);
+            *n = b;
+            return p;
+        }
+        sdk_SCI_FREE(p, __FILE__, __LINE__);
+    }
+    return (uint8 *)PNULL;
+}
+
+static void soltar(SmsV2Runtime *rt) {
+    VoiceRed *r = (VoiceRed *)rt->voice_red;
+    if (!r) return;
+    if (r->c.ops) vd_cancel(&r->c);     /* para el microfono y cierra el socket */
+    pdp_soltar(r);
+    if (r->luz) sdk_AllowTurnOffBackLight(1u);
+    rt->voice_red = PNULL;              /* desde aca ni la interrupcion ni MMIPDP lo ven */
+    if (r->ring) sdk_SCI_FREE(r->ring, __FILE__, __LINE__);
+    if (r->pcm) sdk_SCI_FREE(r->pcm, __FILE__, __LINE__);
+    sdk_SCI_MEMCLR(r, (uint32)sizeof(*r)); /* lleva la clave */
+    sdk_SCI_FREE(r, __FILE__, __LINE__);
+}
+
+/* ---------------- Contrato con la pantalla ---------------- */
+static uint8 b_available(void) { /* se llama en cada dibujo: la memoria NV se lee una sola vez */
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return 0u;
+    if (rt->voice_cfg == 0u) {
+        VdConf c;
+        rt->voice_cfg = conf_leer(&c) ? 2u : 1u;
+    }
+    return (rt->voice_cfg == 2u) ? 1u : 0u;
+}
+
+static uint8 b_start(void) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    if (!rt) return 0u;
+    soltar(rt);
+    rt->voice_red_err = VOICE_ERR_MEM;
+    VoiceRed *r = (VoiceRed *)sdk_SCI_ALLOCA((uint32)sizeof(VoiceRed), __FILE__, __LINE__);
+    if (!r) return 0u;
+    sdk_SCI_MEMCLR(r, (uint32)sizeof(*r));
+    r->so = SIN_SOCKET;
+    rt->voice_red = r;
+    uint32 ring_n = 0u;
+    uint32 pcm_b = PCM_TOTAL * 2u;
+    r->pcm = (int16 *)sdk_SCI_ALLOCA(pcm_b, __FILE__, __LINE__);
+    r->ring = r->pcm ? pedir_ring(&ring_n) : (uint8 *)PNULL;
+    if (!r->ring) { soltar(rt); return 0u; }
+    sdk_SCI_MEMCLR(r->pcm, pcm_b);
+    if (!conf_leer(&r->conf)) { rt->voice_cfg = 1u; soltar(rt); rt->voice_red_err = VOICE_ERR_KEY; return 0u; }
+
+    VdConfig k;
+    sdk_SCI_MEMCLR(&k, (uint32)sizeof(k));
+    vd_conf_claves(&r->conf, k.device_id, k.psk);
+    k.n_endpoints = r->conf.n;
+    k.codec = (uint8)VD_CODEC_ADPCM16K;
+    k.idioma[0] = 'e'; k.idioma[1] = 's';
+    k.max_ms = SMSV2_VOICE_MAX_DS * 100u + 2000u; /* corta la pantalla; esto es la red de seguridad */
+    k.plazo_ms = SMSV2_VOICE_IDLE_DS * 100u + 15000u;
+    vd_init(&r->c, &g_ops_v05, r, &k, r->ring, ring_n);
+    sdk_SCI_MEMCLR(&k, (uint32)sizeof(k));
+
+    uint32 t = sdk_GetTickMs();
+    r->sim = rt->voice_sim & 1u;
+    r->t_pdp_prox = t;
+    r->t_online = t;
+    if (!vd_start(&r->c)) { soltar(rt); rt->voice_red_err = VOICE_ERR_MIC; return 0u; }
+    sdk_AllowTurnOffBackLight(0u); /* que no se apague ni se bloquee mientras se habla */
+    r->luz = 1u;
+    rt->voice_red_err = VOICE_ERR_NONE;
+    return 1u;
+}
+
+static uint8 err_de(uint8 e) {
+    switch (e) {
+        case VD_ERR_RED:     return VOICE_ERR_NET;
+        case VD_ERR_SIN_VOZ: return VOICE_ERR_NO_SPEECH;
+        case VD_ERR_MIC:     return VOICE_ERR_MIC;
+        case VD_ERR_CLAVE:   return VOICE_ERR_KEY;
+        default:             return VOICE_ERR_SERVER;
+    }
+}
+
+static void b_tick(void) {
+    VoiceRed *r = red();
+    if (!r) return;
+    uint32 t = sdk_GetTickMs();
+    uint8 antes = r->pdp, e = vd_state(&r->c);
+    if (e == VD_GRABANDO || e == VD_ENVIANDO || e == VD_TRANSCRIBIENDO) pdp_paso(r, t);
+    if (antes != PDP_SI && r->pdp == PDP_SI) vd_net_ready(&r->c);
+    vd_step(&r->c);
+    if (vd_online(&r->c)) {
+        if ((int32)(t - r->c.t_rx) < 8000) r->t_online = t;
+        r->intentos = 0u;
+        sms_v2_rt()->voice_sim = r->sim; /* esta SIM tiene datos: empezar por ella la proxima vez */
+    }
+}
+
+static uint8 b_level(void) { VoiceRed *r = red(); return r ? vd_level(&r->c) : 0u; }
+
+static uint8 b_stop(void) {
+    VoiceRed *r = red();
+    if (!r) return 0u;
+    vd_stop(&r->c);
+    r->t_online = sdk_GetTickMs(); /* la primera conexion puede tardar: no decir "sin señal" enseguida */
+    if (vd_state(&r->c) != VD_ERROR) return 1u;
+    sms_v2_rt()->voice_red_err = err_de(vd_error(&r->c));
+    return 0u;
+}
+
+static uint8 b_poll(wchar *out, uint16 cap, uint16 *len) {
+    SmsV2Runtime *rt = sms_v2_rt();
+    VoiceRed *r = red();
+    if (len) *len = 0u;
+    if (!r) return VOICE_POLL_ERROR;
+    uint8 e = vd_state(&r->c);
+    if (e == VD_LISTO) {
+        uint32 n = 0u;
+        const uint16 *t = vd_text(&r->c, &n);
+        if (cap == 0u) return VOICE_POLL_ERROR;
+        if (n > cap - 1u) n = cap - 1u;
+        for (uint32 i = 0u; i < n; i++) out[i] = t[i];
+        out[n] = 0u;
+        if (len) *len = (uint16)n;
+        vd_step(&r->c); /* avisar al servidor que ya puede borrarlo */
+        soltar(rt);
+        return VOICE_POLL_DONE;
+    }
+    if (e != VD_ERROR) return VOICE_POLL_WAIT;
+    rt->voice_red_err = err_de(vd_error(&r->c));
+    return VOICE_POLL_ERROR;
+}
+
+static uint8 b_progress(void) {
+    VoiceRed *r = red();
+    if (!r) return 0u;
+    uint32 t = sdk_GetTickMs();
+    /* Sin conexion, o conectado pero sin que llegue nada: el servidor habla al menos cada 5 s */
+    if (vd_online(&r->c) ? ((int32)(t - r->c.t_rx) > 8000) : ((int32)(t - r->t_online) > 5000)) return VOICE_PROGRESS_NO_NET;
+    return (vd_state(&r->c) == VD_TRANSCRIBIENDO) ? VOICE_PROGRESS_SERVER : vd_progress(&r->c);
+}
+
+static uint8 b_last_error(void) { SmsV2Runtime *rt = sms_v2_rt(); return rt ? rt->voice_red_err : (uint8)VOICE_ERR_SERVER; }
+
+static uint8 b_retry(void) {
+    VoiceRed *r = red();
+    if (!r || !vd_retry(&r->c)) return 0u;
+    r->sims_mal = 0u;
+    r->t_online = sdk_GetTickMs();
+    if (r->pdp == PDP_NO) r->t_pdp_prox = r->t_online;
+    return 1u;
+}
+
+static void b_cancel(void) { SmsV2Runtime *rt = sms_v2_rt(); if (rt) soltar(rt); }
+
+static const SmsV2VoiceBackend g_voice_red = {
+    "red", b_available, b_start, b_tick, b_level, b_stop, b_poll, b_progress, b_last_error, b_retry, b_cancel
+};
+
+const SmsV2VoiceBackend *sms_v2_voice_backend_red(void) { return &g_voice_red; }
+
+#else
+uint8 sms_v2_voice_cfg_is(const wchar *t, uint16 n) { (void)t; (void)n; return 0u; }
+uint8 sms_v2_voice_cfg_apply(const wchar *t, uint16 n, wchar *host_out, uint16 cap, uint8 guardar) {
+    (void)t; (void)n; (void)host_out; (void)cap; (void)guardar;
+    return 0u;
+}
+#endif

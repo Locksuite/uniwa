@@ -43,7 +43,7 @@ def _sin_marcas(t: str) -> str:
     return _RE_MARCAS.sub(f, t)
 
 
-def limpiar(t: str, maximo: int = 640) -> str:
+def limpiar(t: str, maximo: int = 1600) -> str:
     t = unicodedata.normalize("NFC", t[:_TOPE])
     for a, b in _CAMBIOS.items():
         t = t.replace(a, b)

@@ -170,6 +170,14 @@ static void get_options_list(SmsV2OptSrc src, const char * const **items_out, ui
         "Detalles del mensaje",
         "Eliminar mensaje"
     };
+    static const char * const thr_msg_cfg_opts[] = {
+        "Activar dictado",
+        "Reenviar",
+        "Llamar contacto",
+        "Copiar a respuesta",
+        "Detalles del mensaje",
+        "Eliminar mensaje"
+    };
     static const char * const cmp_opts[] = {
         "Enviar ahora",
         "Dictar por voz",
@@ -185,6 +193,7 @@ static void get_options_list(SmsV2OptSrc src, const char * const **items_out, ui
     if (src == OPT_SRC_THREAD_INPUT) { *items_out = thr_in_opts; *cnt_out = 10u; }
     else if (src == OPT_SRC_THREAD_MSG) { *items_out = thr_msg_opts; *cnt_out = 6u; }
     else if (src == OPT_SRC_THREAD_MSG_OK) { *items_out = thr_msg_ok_opts; *cnt_out = 5u; }
+    else if (src == OPT_SRC_THREAD_MSG_CFG) { *items_out = thr_msg_cfg_opts; *cnt_out = 6u; }
     else if (src == OPT_SRC_COMPOSE) { *items_out = cmp_opts; *cnt_out = 9u; }
     else if (src == OPT_SRC_TEMPLATES) { get_quick_templates(items_out, cnt_out); }
     else if (src == OPT_SRC_EMOJIS) { get_emoticons_list(items_out, PNULL, cnt_out); }
@@ -198,6 +207,30 @@ static int16 opt_list_pos(const SmsV2Runtime *rt) {
         if (str_eq(SMSV2_LT(rt, i).key, rt->opt_key)) return (int16)i;
     }
     return -1;
+}
+
+/* "Activar dictado": muestra a que servidor va a ir la voz y pide confirmar */
+static const wchar w_dictado[] = { 'D','i','c','t','a','d','o',0 };
+static void voice_cfg_toast(uint8 ok) {
+    static const wchar b_ok[]  = { 'L','i','s','t','o','.',' ','C','o','n',' ','l','a',' ','c','a','j','a',' ','v','a','c',0x00ED,'a',',',' ','l','a',' ',
+                                   't','e','c','l','a',' ','c','e','n','t','r','a','l',' ','d','i','c','t','a','.',0 };
+    static const wchar b_mal[] = { 'E','s','e',' ','S','M','S',' ','e','s','t',0x00E1,' ','i','n','c','o','m','p','l','e','t','o',' ','o',' ',
+                                   'c','a','m','b','i','a','d','o','.',' ','P','e','d',0x00ED,' ','o','t','r','o','.',0 };
+    sms_v2_open_dialog(DLG_TOAST, w_dictado, ok ? b_ok : b_mal, 0u, 0u);
+}
+static void ask_voice_cfg(SmsV2Runtime *rt) {
+    static const wchar q[] = { 0x00BF,'M','a','n','d','a','r',' ','t','u',' ','v','o','z',' ','a',' ',0 };
+    if (rt->msg_focus < 0 || rt->msg_focus >= (int16)rt->msg_count) return;
+    const SmsV2Msg *m = &rt->msgs[rt->msg_focus];
+    wchar *b = rt->scratch_w2;
+    uint16 n = 0u;
+    while (q[n]) { b[n] = q[n]; n++; }
+    if (!sms_v2_voice_cfg_apply(m->body, m->body_len, &b[n], 60u, 0u)) { voice_cfg_toast(0u); return; }
+    while (b[n]) n++;
+    static const wchar f[] = { ' ','p','a','r','a',' ','e','s','c','r','i','b','i','r','l','a','?',0 };
+    for (uint16 i = 0u; f[i]; i++) b[n++] = f[i];
+    b[n] = 0u;
+    sms_v2_open_dialog(DLG_CONFIRM_VOICE_CFG, w_dictado, b, (uint16)rt->msg_focus, 0u);
 }
 
 /* "¿Borrar toda la conversación con X?": el nombre a la vista evita borrar otra por error */
@@ -302,6 +335,11 @@ static uint32 options_win_proc(uint32 win_id, uint32 msg_id, const void *param) 
             int16 sel = rt->opt_sel;
             SmsV2OptSrc src = rt->opt_src;
             msdk_mmk_close_win(MMI_WIN_ID(win_id));
+            if (src == OPT_SRC_THREAD_MSG_CFG) {
+                if (sel == 0) { ask_voice_cfg(rt); return 1u; }
+                src = OPT_SRC_THREAD_MSG_OK;
+                sel--;
+            }
             if (src == OPT_SRC_THREAD_MSG_OK) { /* mismo menu, sin "Reintentar" */
                 src = OPT_SRC_THREAD_MSG;
                 if (sel >= 1) sel++;
@@ -527,6 +565,10 @@ void sms_v2_open_options(SmsV2OptSrc src) {
     if (src == OPT_SRC_THREAD_MSG && !(rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count &&
                                        rt->msgs[rt->msg_focus].status == 3u)) {
         src = OPT_SRC_THREAD_MSG_OK;
+        if (rt->msg_focus >= 0 && rt->msg_focus < (int16)rt->msg_count &&
+            sms_v2_voice_cfg_is(rt->msgs[rt->msg_focus].body, rt->msgs[rt->msg_focus].body_len)) {
+            src = OPT_SRC_THREAD_MSG_CFG;
+        }
     }
     rt->opt_src = src;
     rt->opt_sel = 0;
@@ -1293,6 +1335,8 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
             uint16 p16 = rt->dlg_param_u16;
             uint32 p32 = rt->dlg_param_u32;
             uint8 dsel = rt->dlg_sel;
+            uint16 cfg_rec = rt->dlg_rec_id;
+            uint8 cfg_st = rt->dlg_storage, cfg_sim = rt->dlg_dual_sys;
 
             /* Se actua sobre lo que decia el dialogo al abrirse (dlg_key / dlg_rec_id), no sobre una
              * posicion: si entro un SMS mientras tanto, la posicion ya es de otra conversacion. */
@@ -1317,6 +1361,14 @@ static uint32 dialog_win_proc(uint32 win_id, uint32 msg_id, const void *param) {
                 msdk_mmk_post_win_msg(WIN_ID_SMSV2_THREAD, MSG_SMSV2_REFRESH, PNULL, 0u);
             } else if (kind == DLG_SIM_PICKER && p32) {
                 msdk_mmk_post_win_msg(MMI_WIN_ID(p32), MSG_SMSV2_SIM_PICKED, (const void *)(uint32)dsel, 0u);
+            } else if (kind == DLG_CONFIRM_VOICE_CFG) {
+                /* El mensaje que se confirmo, aunque la lista se haya movido */
+                for (uint16 i = 0u; i < rt->msg_count; i++) {
+                    const SmsV2Msg *m = &rt->msgs[i];
+                    if (m->record_id != cfg_rec || m->storage != cfg_st || m->dual_sys != cfg_sim) continue;
+                    voice_cfg_toast(sms_v2_voice_cfg_apply(m->body, m->body_len, PNULL, 0u, 1u));
+                    break;
+                }
             } else if (kind == DLG_SEND_RETRY_SIM) {
                 sms_v2_dispatch_send((uint8)p16, rt->last_send_num, rt->last_send_body, rt->last_send_len, 1u);
                 if (msdk_mmk_is_open_win(WIN_ID_SMSV2_THREAD)) {
@@ -1348,7 +1400,7 @@ void sms_v2_open_dialog(SmsV2DlgKind kind, const wchar *title, const wchar *text
         uint32 i = 0u;
         while (k[i] && i + 1u < SMSV2_KEY_MAX) { rt->dlg_key[i] = k[i]; i++; }
         rt->dlg_key[i] = '\0';
-    } else if ((kind == DLG_CONFIRM_DEL_MSG || kind == DLG_MSG_DETAILS) && p16 < rt->msg_count) {
+    } else if ((kind == DLG_CONFIRM_DEL_MSG || kind == DLG_MSG_DETAILS || kind == DLG_CONFIRM_VOICE_CFG) && p16 < rt->msg_count) {
         const SmsV2Msg *m = &rt->msgs[p16];
         if (m->node_ptr) { /* la burbuja "enviando" todavia no es un registro: no se puede borrar */
             rt->dlg_rec_id   = m->record_id;

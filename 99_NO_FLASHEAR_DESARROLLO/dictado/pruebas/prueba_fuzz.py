@@ -76,7 +76,7 @@ class Fuzz(unittest.TestCase):
                     if s.pedido:
                         pedidos += 1
                         d, s.pedido = s.pedido, None
-                        d.estado, d.texto = r.choice([(sesion.HECHO, "x" * 640), (sesion.SIN_VOZ, ""), (sesion.COMPLETO, "")])
+                        d.estado, d.texto = r.choice([(sesion.HECHO, "x" * r.choice([0, 1, 640, 641, 1600, 1700])), (sesion.SIN_VOZ, ""), (sesion.COMPLETO, "")])
                         pend += s.resultado(d) if d.estado == sesion.HECHO else s.fallo(d)
             except Corte:
                 cortes += 1

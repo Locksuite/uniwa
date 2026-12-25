@@ -73,6 +73,11 @@ SRCS = [
     "src/sms_v2_ui_thread.c",
     "src/sms_v2_ui_compose.c",
     "src/sms_v2_voice.c",
+    "src/sms_v2_voice_red.c",
+    "src/voz/vd_client.c",
+    "src/voz/vd_crypto.c",
+    "src/voz/vd_adpcm.c",
+    "src/voz/vd_conf.c",
     "src/sms_v2_main.c",
     "apps/hebrew_cal/jewish_core.c",
 ]
@@ -229,6 +234,9 @@ CFLAGS = [
     "-mcpu=cortex-a7", "-mthumb", "-mno-unaligned-access",
     "-ffreestanding", "-nostdlib", "-fno-builtin",
     "-O2", "-Wall", "-Wextra", "-Werror",
+    # Dictado por 4G. Sin servidor configurado en el telefono no llama a ninguna API de audio ni de red.
+    # V2000_DICTADO=0 lo deja afuera por completo.
+    *(["-DSMSV2_VOICE_BACKEND=3", "-DSMSV2_VOICE_APIS_VERIFIED=1"] if os.environ.get("V2000_DICTADO", "1") != "0" else []),
 ]
 LINK_LIBS = ["-lgcc"]
 if TOOLCHAIN == "clang":

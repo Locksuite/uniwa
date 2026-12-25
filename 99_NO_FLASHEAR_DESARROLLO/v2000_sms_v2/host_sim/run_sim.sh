@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 python3 -I host_sim/gen_host_sdk.py >/dev/null
-SRCS="src/nokia_ui.c src/sms_v2_nv1500.c src/sms_v2_rtc_draft.c src/sms_v2_store.c src/sms_v2_ui_common.c src/sms_v2_ui_list.c src/sms_v2_ui_thread.c src/sms_v2_ui_compose.c src/sms_v2_voice.c src/sms_v2_main.c host_sim/host_sdk.c host_sim/gen/host_sdk_stubs.c"
+SRCS="src/nokia_ui.c src/sms_v2_nv1500.c src/sms_v2_rtc_draft.c src/sms_v2_store.c src/sms_v2_ui_common.c src/sms_v2_ui_list.c src/sms_v2_ui_thread.c src/sms_v2_ui_compose.c src/sms_v2_voice.c src/sms_v2_voice_red.c src/sms_v2_main.c host_sim/host_sdk.c host_sim/gen/host_sdk_stubs.c"
 CF="-O1 -g -DV2000_HOST_SIM -Iinclude -Ihost_sim -Ihost_sim/gen -Wall -Wextra -Wno-unused-parameter -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fno-strict-aliasing"
 mkdir -p out
 if [ -z "$SIM_CC" ]; then

@@ -121,6 +121,20 @@ class Red(unittest.IsolatedAsyncioTestCase):
             np.testing.assert_array_equal(pcm_de(f2.pedidos[0]["wav"]),
                                           audio.adpcm_a_pcm((comun.carpeta() / "sw").read_bytes(), len(x)))
 
+    async def test_texto_largo_en_partes_aunque_se_corte_en_el_medio(self):
+        largo = " ".join(f"palabra{i} niñez" for i in range(95))[:1590] + " ¡fin!"
+        self.assertGreater(len(largo), 1500)
+        async with MotorFalso(("ok", largo)) as f, Arnes(http(f)) as s:
+            x, turno = voz_falsa(90.0), asyncio.Semaphore(2)     # acelerado: mas de dos a la vez no llegan a tiempo
+
+            async def uno(corte):
+                async with turno, Proxy(s.puerto, *([{"cortar_texto": corte}, {}] if corte else [{}])) as p:
+                    r = await dictar(x, p.mio, factor=20, ring=1000000)
+                    self.assertEqual((r["estado"], r["texto"]), (LISTO, largo), (corte, r["error"]))
+                    self.assertEqual(p.n, 2 if corte else 1)
+            await asyncio.gather(*map(uno, (0, 5, 1310, 2700)))
+        self.assertEqual(len(f.pedidos), 4, "cada corte se resuelve sin transcribir de nuevo")
+
     async def test_servidor_caido_y_reintento_del_mismo_audio(self):
         async with MotorFalso(("ok", BIEN)) as f:
             async with Arnes(http(f)) as s:

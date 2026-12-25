@@ -11,9 +11,9 @@
  * devuelve el texto. Ver 99_NO_FLASHEAR_DESARROLLO/dictado/.
  *
  * Este modulo es la UI y su maquina de estados. Quien graba y transcribe es un
- * "backend" con funciones que NUNCA bloquean. En la ROM real el backend por
- * defecto es NONE: la opcion explica que falta y no se llama a ninguna API de
- * audio o red sin verificar (regla de AGENTS.md).
+ * "backend" con funciones que NUNCA bloquean. En la ROM es RED (sms_v2_voice_red.c):
+ * mientras no haya un servidor configurado, la opcion explica que falta y no se
+ * llama a ninguna API de audio ni de red.
  * ========================================================================= */
 
 #define SMSV2_VOICE_BACKEND_NONE      0   /* ROM real: solo UI, sin llamadas de audio */
@@ -43,7 +43,9 @@ typedef enum {
     VOICE_ERR_NET       = 1, /* sin red o servidor inalcanzable */
     VOICE_ERR_SERVER    = 2, /* el servidor no pudo transcribir */
     VOICE_ERR_NO_SPEECH = 3, /* no se escucho voz */
-    VOICE_ERR_MIC       = 4  /* microfono ocupado */
+    VOICE_ERR_MIC       = 4, /* microfono ocupado */
+    VOICE_ERR_KEY       = 5, /* el servidor no reconoce la clave de este telefono */
+    VOICE_ERR_MEM       = 6  /* no hay memoria para grabar */
 } SmsV2VoiceErr;
 
 #define VOICE_POLL_WAIT  0u
@@ -78,6 +80,11 @@ const SmsV2VoiceBackend *sms_v2_voice_backend(void);
 const SmsV2VoiceBackend *sms_v2_voice_backend_red(void);
 #endif
 uint8 sms_v2_voice_ready(void);
+
+/* Configuracion por SMS ("DICTADO1 servidor:puerto CLAVE", ver src/voz/vd_conf.h) */
+uint8 sms_v2_voice_cfg_is(const wchar *t, uint16 n);   /* 1 = parece un SMS de configuracion */
+/* 1 = valido (y guardado, si guardar = 1). host_out recibe el nombre del servidor */
+uint8 sms_v2_voice_cfg_apply(const wchar *t, uint16 n, wchar *host_out, uint16 cap, uint8 guardar);
 void sms_v2_open_voice(uint8 target_compose);
 
 #endif /* SMS_V2_VOICE_H */

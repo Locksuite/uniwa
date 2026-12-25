@@ -36,6 +36,7 @@ static void mensaje(F *f) {
     if (rn(10)) b[2] = tipos[rn(sizeof(tipos))];
     if (b[2] == 0x82 && n >= 6 && rn(3)) vd_wr32(b + 3, rn(2) ? 0 : rn(3000));
     if (b[2] == 0x83 && n >= 5 && rn(3)) vd_wr32(b + 3, rn(4000));
+    if (b[2] == 0x85 && rn(4)) { b[3] = (uint8_t)rn(3); b[4] = (uint8_t)rn(4); } /* parte / partes */
     if (b[2] == 0x85 && rn(3)) { uint32_t k = rn(700); vd_wr16(b + 5, k); if (rn(2) && 5 + 2 * k <= 1400) n = 5 + 2 * k; }
     if (f->cont == 0 && rn(8)) { b[2] = 0x81; }
     else if (f->cont == 1 && rn(3)) { b[2] = 0x82; n = 6; vd_wr32(b + 3, 0); }
@@ -124,7 +125,8 @@ int main(int argc, char **argv) {
             if (!rn(60)) vd_stop(c);
             if (!rn(400)) vd_cancel(c);
             if (!rn(200)) vd_start(c);
-            if (vd_state(c) == VD_ERROR && rn(2)) (void)vd_retry(c);
+            if ((vd_state(c) == VD_ERROR && rn(2)) || !rn(150)) (void)vd_retry(c);
+            if (!rn(100)) vd_net_ready(c);
             uint32_t tn;
             const uint16_t *t = vd_text(c, &tn);
             if (vd_state(c) > VD_ERROR || vd_level(c) > 7 || vd_progress(c) > 100 || tn > VD_TEXTO_MAX || t[tn] != 0 ||

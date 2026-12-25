@@ -16,7 +16,7 @@ AQUI = Path(__file__).resolve().parent
 VOZ = AQUI.parent.parent / "v2000_sms_v2" / "src" / "voz"
 sys.path.insert(0, str(AQUI.parent / "servidor"))
 CFLAGS = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{VOZ}", f"-I{AQUI}"]
-FUENTES = [str(VOZ / f) for f in ("vd_client.c", "vd_crypto.c", "vd_adpcm.c")]
+FUENTES = [str(VOZ / f) for f in ("vd_client.c", "vd_crypto.c", "vd_adpcm.c", "vd_conf.c")]
 _dir = None
 
 
@@ -102,7 +102,7 @@ class MotorFalso:
 
 class Proxy:
     """Se mete entre el telefono y el servidor para romper la red de todas las formas utiles.
-    fallas: lista, una por conexion (la ultima se repite). Claves: cortar_sube=N, cortar_baja=N (corta tras N bytes),
+    fallas: lista, una por conexion (la ultima se repite). Claves: cortar_sube=N, cortar_baja=N (corta tras N bytes), cortar_texto=N (corta tras N bytes del texto),
     negro_baja=N (tras N bytes las respuestas no llegan pero la conexion sigue viva), rechazar, trozo=N, demora=s."""
 
     def __init__(self, puerto: int, *fallas: dict):
@@ -152,6 +152,10 @@ class Proxy:
                 return
             if f.get("demora"):
                 await asyncio.sleep(f["demora"])
+            if lado == "baja" and "cortar_texto" in f and len(b) > 1000:      # solo el texto pesa tanto
+                w.write(b[:f["cortar_texto"]])
+                await w.drain()
+                return
             if corte is not None and total + len(b) >= corte:
                 w.write(b[:corte - total])
                 await w.drain()

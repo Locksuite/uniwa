@@ -61,7 +61,7 @@ typedef struct {
     uint32_t plazo_ms;      /* sin ningun avance despues de grabar -> VD_ERROR; 0 = 45 s */
 } VdConfig;
 
-#define VD_TEXTO_MAX   640u
+#define VD_TEXTO_MAX   1600u                        /* 2 minutos de habla; llega en partes de hasta 640 */
 #define VD_CLARO_MAX   1400u                         /* bytes en claro por registro */
 #define VD_REG_MAX     (2u + VD_CLARO_MAX + 16u)     /* largo + cifrado + sello */
 
@@ -76,7 +76,7 @@ typedef struct {
     uint8_t  red, ep, fallas, claves_mal;
     uint8_t  start_env, fin_env, got_pend, forzar;
     uint8_t  cerrado, hay_medio, medio, ultimo_err;
-    uint8_t  motivo, _res[3];
+    uint8_t  motivo, parte, _res[2];
 
     /* audio codificado: posiciones absolutas desde el inicio del dictado */
     uint32_t cab;        /* bytes producidos */
@@ -106,7 +106,8 @@ void     vd_init(VdClient *c, const VdOps *ops, void *u, const VdConfig *cfg, ui
 uint8_t  vd_start(VdClient *c);    /* 1 = grabando. Descarta el dictado anterior */
 void     vd_step(VdClient *c);
 void     vd_stop(VdClient *c);     /* fin de la grabacion: termina de mandar y espera el texto */
-uint8_t  vd_retry(VdClient *c);    /* vuelve a mandar el MISMO audio; 0 = no hay audio completo */
+uint8_t  vd_retry(VdClient *c);    /* insiste con el MISMO audio (tambien si seguia esperando); 0 = no hay audio completo */
+void     vd_net_ready(VdClient *c); /* volvio la red del telefono: conectar ya, sin esperar el turno */
 void     vd_cancel(VdClient *c);
 uint8_t  vd_state(const VdClient *c);
 uint8_t  vd_error(const VdClient *c);    /* con estado != VD_ERROR puede dar el aviso VD_ERR_LLENO */

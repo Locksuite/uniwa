@@ -277,6 +277,8 @@ static uint8_t procesar(VdClient *c, const uint8_t *m, uint32_t n, uint32_t t) {
             c->enviado = tiene;
             c->confirmado = tiene;
             c->fin_env = 0u;
+            c->parte = 0u;
+            c->texto_n = 0u; c->texto[0] = 0u;
             c->red = R_FLUJO;
             c->fallas = 0u;
             c->claves_mal = 0u;
@@ -297,16 +299,23 @@ static uint8_t procesar(VdClient *c, const uint8_t *m, uint32_t n, uint32_t t) {
         case M_RESULT: {
             if (n < 5u || c->red != R_FLUJO) return 0u;
             if (c->estado != VD_ENVIANDO && c->estado != VD_TRANSCRIBIENDO) return 1u;
+            /* El texto largo llega en partes, en orden. Si se corta a la mitad, en la proxima conexion
+             * el servidor empieza otra vez por la parte 0. */
+            uint8_t partes = m[2] ? m[2] : 1u;
             uint32_t k = vd_rd16(m + 3);
-            if (k > VD_TEXTO_MAX || n < 5u + 2u * k) return 0u;
-            for (uint32_t i = 0u; i < k; i++) c->texto[i] = (uint16_t)vd_rd16(m + 5u + 2u * i);
-            c->texto[k] = 0u;
-            c->texto_n = k;
+            if (m[1] == 0u) { c->parte = 0u; c->texto_n = 0u; c->texto[0] = 0u; }
+            if (m[1] != c->parte || c->parte >= partes) return 0u;
+            if (k > VD_TEXTO_MAX - c->texto_n || n < 5u + 2u * k) return 0u;
+            for (uint32_t i = 0u; i < k; i++) c->texto[c->texto_n + i] = (uint16_t)vd_rd16(m + 5u + 2u * i);
+            c->texto_n += k;
+            c->texto[c->texto_n] = 0u;
+            c->parte++;
+            c->t_avance = t;
+            if (c->parte < partes) return 1u;
             c->confirmado = c->cab;
             c->estado = VD_LISTO;
             c->error = VD_ERR_NINGUNO;
             c->got_pend = 1u;
-            c->t_avance = t;
             return 1u;
         }
         case M_ERROR: {
@@ -517,10 +526,17 @@ void vd_stop(VdClient *c) {
 }
 
 uint8_t vd_retry(VdClient *c) {
-    if (c->estado != VD_ERROR || !c->cerrado || c->cab == 0u) return 0u;
+    if (!c->cerrado || c->cab == 0u) return 0u;
+    if (c->estado == VD_ENVIANDO || c->estado == VD_TRANSCRIBIENDO) {
+        /* Seguia esperando: empezar de cero con otra conexion. El servidor no repite el trabajo hecho */
+        red_cerrar(c);
+        c->estado = VD_ERROR;
+        c->error = VD_ERR_NINGUNO;
+    }
+    if (c->estado != VD_ERROR) return 0u;
     if (c->error == VD_ERR_MIC && c->muestras == 0u && c->cfg.codec < VD_CODEC_ARCHIVO) return 0u;
     uint32_t t = ahora(c);
-    c->forzar = 1u;
+    if (c->error == VD_ERR_SIN_VOZ) c->forzar = 1u; /* insistir = transcribir igual, aunque parezca silencio */
     c->fin_env = 0u;
     c->fallas = 0u;
     c->claves_mal = 0u;
@@ -553,6 +569,11 @@ void vd_cancel(VdClient *c) {
     c->texto_n = 0u; c->texto[0] = 0u;
 }
 
+void vd_net_ready(VdClient *c) {
+    c->fallas = 0u;
+    if (c->red == R_OFF) c->t_prox = ahora(c);
+}
+
 uint8_t vd_state(const VdClient *c) { return c->estado; }
 uint8_t vd_error(const VdClient *c) { return (c->estado == VD_ERROR) ? c->error : c->aviso; }
 uint8_t vd_level(const VdClient *c) { return c->nivel; }
@@ -568,6 +589,7 @@ uint8_t vd_progress(const VdClient *c) {
 }
 
 const uint16_t *vd_text(const VdClient *c, uint32_t *len) {
-    if (len) *len = c->texto_n;
-    return c->texto;
+    uint32_t n = (c->estado == VD_LISTO) ? c->texto_n : 0u; /* a medio llegar no se muestra */
+    if (len) *len = n;
+    return (n > 0u) ? c->texto : c->texto + c->texto_n;
 }

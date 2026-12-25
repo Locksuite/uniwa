@@ -4,10 +4,10 @@
 # No reemplaza a build_v2000_sms_v2.py: solo comprueba. Uso: comprobar_arm.sh [backend de voz]
 set -e
 cd "$(dirname "$0")/.."
-V=${1:-0}
+V=${1:-3}
 B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
-CF="--target=arm-none-eabi -mcpu=cortex-a7 -mthumb -mno-unaligned-access -mfloat-abi=soft -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fstack-usage -Iinclude -Iapps/hebrew_cal -Iapps/zmanim -DSMSV2_VOICE_BACKEND=$V"
-for f in src/nokia_ui.c src/sms_v2_*.c apps/hebrew_cal/*.c apps/zmanim/*.c; do
+CF="--target=arm-none-eabi -mcpu=cortex-a7 -mthumb -mno-unaligned-access -mfloat-abi=soft -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fstack-usage -Iinclude -Iapps/hebrew_cal -Iapps/zmanim -DSMSV2_VOICE_BACKEND=$V -DSMSV2_VOICE_APIS_VERIFIED=1"
+for f in src/nokia_ui.c src/sms_v2_*.c src/voz/*.c apps/hebrew_cal/*.c apps/zmanim/*.c; do
     case $f in apps/*) N=-Wno-string-concatenation ;; *) N= ;; esac
     ( clang $CF $N -c "$f" -o "$B/$(basename "$f" .c).o" || touch "$B/mal" ) &
 done

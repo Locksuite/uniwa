@@ -234,7 +234,8 @@ typedef enum {
     DLG_MSG_DETAILS        = 6,
     DLG_MEM_STATUS         = 7,
     DLG_TOAST              = 8,
-    DLG_CLASS0_FLASH       = 9
+    DLG_CLASS0_FLASH       = 9,
+    DLG_CONFIRM_VOICE_CFG  = 10
 } SmsV2DlgKind;
 
 typedef enum {
@@ -244,7 +245,8 @@ typedef enum {
     OPT_SRC_COMPOSE      = 4,
     OPT_SRC_TEMPLATES    = 5,
     OPT_SRC_EMOJIS       = 6,
-    OPT_SRC_THREAD_MSG_OK = 7  /* mensaje que no fallo: sin "Reintentar" (se fija al abrir el menu) */
+    OPT_SRC_THREAD_MSG_OK = 7, /* mensaje que no fallo: sin "Reintentar" (se fija al abrir el menu) */
+    OPT_SRC_THREAD_MSG_CFG = 8 /* SMS de configuracion del dictado: "Activar dictado" arriba */
 } SmsV2OptSrc;
 
 /* Runtime State allocated dynamically via SCI_ALLOCA and anchored at 0x81AD0890 */
@@ -365,6 +367,11 @@ typedef struct {
     uint8  voice_retries;   /* reintentos automaticos ya hechos con el mismo audio */
     uint16 voice_idle_ds;   /* decimas sin avance mientras transcribe */
     uint8  voice_progress;
+    uint8  voice_cfg;       /* 0 = sin leer, 1 = sin configurar, 2 = lista */
+    uint8  voice_red_err;   /* ultimo error del backend de red */
+    uint8  voice_sim;       /* SIM con la que hubo datos la ultima vez */
+    uint32 voice_turno;     /* contador de pedidos de red: descarta avisos viejos */
+    void * volatile voice_red; /* VoiceRed mientras se dicta (lo mira la interrupcion del microfono) */
     uint16 voice_text_len;
     uint16 voice_text_off;  /* parte ya insertada; el resto se carga despues de enviar */
     char   voice_rest_key[SMSV2_KEY_MAX]; /* conversacion a la que pertenece el resto */

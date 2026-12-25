@@ -13,6 +13,7 @@ import numpy as np
 from vd_servidor import motores, texto
 from vd_servidor.__main__ import nueva_clave
 from vd_servidor.audio import Audio
+from vd_servidor.cripto import claves_telefono
 from vd_servidor.config import ConfigInvalida, leer, leer_claves
 from vd_servidor.motores import Cadena, Cortacircuitos, Gasto, Motor, MotorError, SinMotores, SinVoz
 
@@ -215,8 +216,8 @@ class Texto(unittest.TestCase):
             self.assertEqual(texto.limpiar(texto.limpiar(crudo)), texto.limpiar(crudo), "limpiar dos veces da lo mismo")
 
     def test_corta_en_palabra_entera(self):
-        t = texto.limpiar("palabra " * 200)
-        self.assertLessEqual(len(t), 640)
+        t = texto.limpiar("palabra " * 300)
+        self.assertLessEqual(len(t), 1600)
         self.assertTrue(t.endswith("palabra..."))
 
     def test_rechazos(self):
@@ -240,7 +241,7 @@ class Configuracion(unittest.TestCase):
         self._d = tempfile.TemporaryDirectory()
         self.addCleanup(self._d.cleanup)
         self.d = Path(self._d.name)
-        self.i, self.k = nueva_clave(self.d / "telefonos.json", "prueba")
+        self.i, self.k = claves_telefono(nueva_clave(self.d / "telefonos.json", "prueba"))
 
     def toml(self, t):
         (self.d / "c.toml").write_text(t)
@@ -256,7 +257,7 @@ class Configuracion(unittest.TestCase):
             self.assertTrue(m.clave_env and m.url.startswith("https://"))
 
     def test_clave_nueva(self):
-        i2, k2 = nueva_clave(self.d / "telefonos.json", "otro")
+        i2, k2 = claves_telefono(nueva_clave(self.d / "telefonos.json", "otro"))
         self.assertEqual(leer_claves(self.d / "telefonos.json"), {self.i: self.k, i2: k2})
         self.assertEqual((self.d / "telefonos.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((len(i2), len(k2)), (8, 32))
