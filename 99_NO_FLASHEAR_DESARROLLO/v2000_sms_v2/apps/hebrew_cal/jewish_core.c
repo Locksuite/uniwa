@@ -605,6 +605,10 @@ void jc_get_shabbat_parasha(int32 rd, uint8 is_israel, uint8 *p1, uint8 *p2, cha
 /* ---------- Day Metadata: Holidays, Fasts, Omer, Rosh Chodesh ---------- */
 
 void jc_get_day_info(int32 rd, uint8 is_israel, JcDayInfo *out) {
+    jc_get_day_info_ex(rd, is_israel, out, 1u);
+}
+
+void jc_get_day_info_ex(int32 rd, uint8 is_israel, JcDayInfo *out, uint8 with_parasha) {
     if (!out) return;
     sdk_SCI_MEMCLR(out, sizeof(*out));
     out->parasha_idx = 255u;
@@ -629,8 +633,10 @@ void jc_get_day_info(int32 rd, uint8 is_israel, JcDayInfo *out) {
     }
 
     /* Parasha of upcoming/current Shabbat */
-    jc_get_shabbat_parasha(rd, is_israel, &out->parasha_idx, &out->parasha2_idx,
-                           out->parasha_name, (uint16)sizeof(out->parasha_name));
+    if (with_parasha) {
+        jc_get_shabbat_parasha(rd, is_israel, &out->parasha_idx, &out->parasha2_idx,
+                               out->parasha_name, (uint16)sizeof(out->parasha_name));
+    }
 
     /* Omer: 16 Nisan (day 1) .. 5 Sivan (day 49) */
     int32 rd_pesach1 = jc_heb_to_rd(h.hy, JC_HM_NISAN, 15u);

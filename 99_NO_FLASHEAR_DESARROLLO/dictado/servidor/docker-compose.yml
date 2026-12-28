@@ -1,0 +1,18 @@
+services:
+  dictado:
+    build: .
+    init: true
+    restart: always                # vuelve solo si se cae o si se reinicia la maquina
+    ports:
+      - "7411:7411"
+    environment:                   # salen del archivo .env de esta carpeta; vacias = ese motor se saltea
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - datos:/datos
+      - ./config.toml:/datos/config.toml:ro
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+volumes:
+  datos:

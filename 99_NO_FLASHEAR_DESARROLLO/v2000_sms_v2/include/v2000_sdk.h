@@ -147,15 +147,18 @@ typedef struct {
 #define MN_SMS_MO_SR_NOT_RECV   5u
 #define MN_SMS_MO_SR_NOT_STORE  6u
 #define MN_SMS_MO_SR_STORE      7u
+#define MN_SMS_SR_READED        8u  /* informe de entrega; Stock guarda 8 en 0x883d084e y 0x88b5c634 */
+#define MN_SMS_SR_TO_BE_READ    9u
 
 /* MMISMS_MO_MT_TYPE_E in MMISMS_STATE_T.flags bits [6:3] */
 #define MMISMS_MT_NOT_READ      1u
 #define MMISMS_MT_HAVE_READ     2u
 #define MMISMS_MT_SR_NOT_READ   3u
 #define MMISMS_MT_SR_HAVE_READ  4u
-#define MMISMS_MO_SEND_FAIL     5u
-#define MMISMS_MO_SEND_SUCC     6u
+#define MMISMS_MO_SEND_SUCC     5u  /* 0x88b3c4b6: NV 4..7 (enviado) -> 5, NV 3 -> 6; bandeja 2 = 5, bandeja 3 = 6 */
+#define MMISMS_MO_SEND_FAIL     6u
 #define MMISMS_MO_DRAFT         7u
+#define MMISMS_ES_MIO(m)        ((m) >= MMISMS_MO_SEND_SUCC)
 
 /* Flag helpers inside MMISMS_STATE_T.flag (+0x0c) verified from 0x88b5b7ec..0x88b5b962 */
 #define STATE_STORAGE(f)      ((uint32)(f) & 0x3u)           /* 1=ME, 2=SIM */
@@ -163,12 +166,18 @@ typedef struct {
 #define STATE_MO_MT(f)        (((uint32)(f) >> 3) & 0xFu)
 #define STATE_SET_MO_MT(f, v) ((((uint32)(f)) & ~(0xFu << 3)) | (((uint32)(v) & 0xFu) << 3))
 #define STATE_BOX(f)          (((uint32)(f) >> 9) & 0x7u)
-#define STATE_DUAL_SYS(f)     ((STATE_STORAGE(f) == MN_SMS_STORAGE_ME) ? (((uint32)(f) >> 18) & 0x7u) : (((uint32)(f) >> 12) & 0x7u))
+/* La SIM esta en 12-14 para telefono y SIM (BootRead 0x88b5b800, GetAddrByOrder 0x88389088); 18-20 es la carpeta */
+#define STATE_DUAL_SYS(f)     (((uint32)(f) >> 12) & 0x7u)
+#define STATE_LARGO(f)         (((f) >> 7) & 1u)  /* es parte de un mensaje largo (0x88b3b548) */
 #define STATE_IS_LOCKED(f)    (((uint32)(f) >> 16) & 0x1u)
 
 /* Verified MMISMS_STATE_T (0x74 = 116 bytes) from 0x88389050 & 0x88af7c53 */
 typedef struct MMISMS_STATE_TAG {
-    uint32 next_unused;     /* +0x00 */
+    /* Mensaje largo: 0x88b3b4b0 compara referencia, total y grupo ((parte-1)/6); 0x88b3f452 ordena por parte.
+     * Stock encadena de a 6 partes: uno de 10 son dos entradas de la lista (1..6 y 7..10). */
+    uint16 longsms_seq;     /* +0x00 */
+    uint8  longsms_max;     /* +0x02 */
+    uint8  longsms_cur;     /* +0x03 desde 1 */
     uint32 time;            /* +0x04 */
     uint16 record_id;       /* +0x08 */
     uint16 pad0a;           /* +0x0a */
@@ -177,17 +186,14 @@ typedef struct MMISMS_STATE_TAG {
     uint8  preview_len;     /* +0x3a (<= 28 bytes / 14 wchars) */
     uint8  pad3b;           /* +0x3b */
     wchar  preview[14];     /* +0x3c..0x57 (14 wchars preview) */
-    uint16 _pad58;          /* +0x58 (NOT content_len) */
-    uint16 longsms_seq;     /* +0x5a */
-    uint8  longsms_max;     /* +0x5c */
-    uint8  longsms_cur;     /* +0x5d */
-    uint16 _pad5e;          /* +0x5e */
+    uint8  _pad58[8];       /* +0x58 (NOT content_len) */
     struct MMISMS_STATE_TAG *next_ptr;      /* +0x60 */
     uint8  head_number_info[12];            /* +0x64..0x6f */
     struct MMISMS_STATE_TAG *longsms_next;  /* +0x70 */
 } MMISMS_STATE_T;
 
 _Static_assert(sizeof(MMISMS_STATE_T) == 0x74, "MMISMS_STATE_T must be 0x74 bytes");
+_Static_assert(__builtin_offsetof(MMISMS_STATE_T, next_ptr) == 0x60 || sizeof(void *) != 4, "next_ptr");
 
 /* Stock ME NV record size = 0xE8 (232 bytes), TPDU +0x12..+0xc0, SPARE UNUSED +0xc2..+0xcf */
 typedef struct {
@@ -382,6 +388,11 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_SMS_IsInit            ((uint32 (*)(void))0x885e7dcfu)
 #define sdk_SMS_IsOrderReady      ((uint32 (*)(void))0x885e8a6fu)
 #define sdk_GetBoxCount           ((uint16 (*)(uint32 box))0x88b3cdc1u)
+/* Sacar un mensaje de la lista de Stock, o cambiarlo de estado (sacar + insertar una copia). El nodo
+ * viejo queda en cero y su memoria se reutiliza: despues de llamarlas no se puede volver a mirar.
+ * La sublista se elige por el estado que dice el nodo: nunca tocar flag antes de llamarlas. */
+#define sdk_UnlinkOrder           ((uint32 (*)(MMISMS_STATE_T *st))0x88b3c389u)
+#define sdk_ChangeOrder           ((uint32 (*)(MMISMS_STATE_T *st, MMISMS_STATE_T *copia))0x88b3cd93u)
 #define sdk_GetOrderByBox         ((MMISMS_STATE_T *(*)(uint32 box, uint16 idx))0x88b3be1bu)
 #define sdk_GetAddrByOrder        ((uint32 (*)(const MMISMS_STATE_T *st, uint32 *sim_out, char *ascii_out, uint32 max_len))0x88388ffdu)
 #define sdk_PB_GetNameByNumber    ((uint32 (*)(const void *bcd_len_ton_digits, MMI_STRING_T *out, uint32 max_len, uint32 zero))0x88af7c53u)
@@ -418,7 +429,6 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_MakeCall          ((uint32 (*)(uint32 dual_sys, const uint8 *num_ascii, uint16 len, uint32 a3, uint32 a4, uint32 a5, uint32 a6, uint32 a7))0x88349f17u)
 #define sdk_MMISMS_SaveNumToPB ((void  (*)(const MMISMS_STATE_T *st, const char *ascii_num))0x88389411u)
 #define sdk_UpdateSmsIcon     ((void   (*)(uint32 flag))0x885e9041u)
-#define sdk_UpdateUnreadUI    ((void   (*)(uint32 rec_id_or_zero))0x88b3c389u)
 #define sdk_MainMenu_GetStaticItemData ((uint32 (*)(uint32 menu_id, uint32 group_id, void *out))0x8839fcc9u)
 
 /* Stock native sub-windows callable straight from Thread List Options / Settings */
@@ -434,5 +444,41 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_SFS_CloseFile     ((uint32 (*)(uint32 h))0x8835262du)
 #define sdk_SFS_ReadFile      ((uint32 (*)(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ov))0x883526abu)
 #define sdk_SFS_WriteFile     ((uint32 (*)(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ov))0x88352701u)
+
+/* --- Dictado por 4G: microfono, datos moviles y sockets -------------------------------------------
+ * Direcciones del Stock V05 trazadas en el binario y ejecutadas en Unicorn con el codigo real del
+ * firmware (herramientas en dictado/verificacion/). Las pares son veneers ARM: se llaman sin bit 0.
+ * Solo las usa src/sms_v2_voice_red.c, y solo si el dictado esta configurado. */
+#define sdk_PDP_Active        ((uint32 (*)(const void *info_0x6c))0x88b093ffu)
+#define sdk_PDP_Deactive      ((uint32 (*)(uint32 app_handler))0x88b095cbu)
+#define sdk_PDP_LinkIndex     ((uint32 (*)(uint32 dual_sys))0x887e3655u)
+#define sdk_PDP_LinkItem      ((const uint8 *(*)(uint32 dual_sys, uint32 index))0x8808d25bu)
+#define sdk_sock_socket       ((uint32 (*)(uint32 family, uint32 type, uint32 proto, uint32 netid))0x8832f533u)
+#define sdk_sock_setsockopt   ((int32  (*)(uint32 so, uint32 name, void *val))0x8832f8bdu)
+#define sdk_sock_connect      ((int32  (*)(uint32 so, const void *addr, uint32 len))0x8832f885u)
+#define sdk_sock_send         ((int32  (*)(uint32 so, const void *buf, uint32 len, uint32 flags))0x8832f917u)
+#define sdk_sock_recv         ((int32  (*)(uint32 so, void *buf, uint32 len, uint32 flags))0x8832f8f7u)
+#define sdk_sock_errno        ((int32  (*)(uint32 so))0x8832f949u)
+#define sdk_sock_close        ((int32  (*)(uint32 so))0x8832f945u)
+/* Una consulta DNS sin esperar: *err > 0 = todavia no. La funcion publica (0x8832f2bd) hace esto mismo en
+ * un lazo de hasta 10 s dentro de la tarea que la llama: desde la pantalla congela las teclas. */
+#define sdk_dns_consulta      ((const uint8 *(*)(const char *name, uint32 af, uint32 netif, int32 *err, void *cero))0x882de9a1u)
+#define sdk_dns_netif         ((uint32 (*)(uint32 netid))0x882a2fadu)
+#define sdk_AUDIO_CreateRec   ((uint32 (*)(uint32 codec, uint32 a1, uint32 dev, uint32 a3, void *buf, uint32 len, uint32 a6, uint32 a7, uint32 a8))0x883513fcu)
+#define sdk_AUDIO_Play        ((uint32 (*)(uint32 h, uint32 zero))0x8835142cu)
+#define sdk_AUDIO_Stop        ((uint32 (*)(uint32 h))0x88351424u)
+#define sdk_AUDIO_Close       ((uint32 (*)(uint32 h))0x8835145cu)
+#define sdk_AUDIO_GetObject   ((uint32 *(*)(uint32 h))0x8809e32cu)
+#define sdk_AUDIO_GetDevice   ((uint32 *(*)(uint32 hdev))0x8809e344u)
+#define sdk_GetTickMs         ((uint32 (*)(void))0x8809e414u)
+/* 0x88aa9fdf, que figuraba con este nombre, no hace nada: llama a dos funciones vacias */
+#define sdk_AllowTurnOffBackLight ((void (*)(uint32 allow))0x88aaaa5fu)
+#define V2000_HCODEC_NULL_PTR ((const volatile uint32 *)0x81703cb4u)   /* "NULL_CODEC" */
+#define V2000_HDEV_REC_PTR    ((const volatile uint32 *)0x81703cf8u)   /* "ARMVB_RECORD" */
+
+/* Simulador host (x86 -m32): redirige cada sdk_X a host_X. Sin efecto en el build ARM. */
+#ifdef V2000_HOST_SIM
+#include "host_sdk_override.h"
+#endif
 
 #endif /* V2000_SDK_H */

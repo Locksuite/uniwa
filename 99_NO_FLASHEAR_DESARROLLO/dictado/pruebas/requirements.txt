@@ -1,0 +1,5 @@
+-r ../servidor/requirements.txt
+PyNaCl>=1.5
+# Para probar el codigo ARM del telefono (sin esto, esas pruebas se saltean). Tambien usa clang y lld.
+unicorn>=2.1
+capstone>=5.0

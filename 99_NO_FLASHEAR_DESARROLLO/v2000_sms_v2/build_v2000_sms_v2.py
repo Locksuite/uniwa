@@ -1,35 +1,65 @@
+import os
+import re
 import sys
 import json
 import shutil
 import struct
 import hashlib
+import argparse
 import subprocess
 from pathlib import Path
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
 
-ROOT = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2")
-TOOLS = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\tools\bin")
-GCC = TOOLS / "arm-none-eabi-gcc.exe"
-OBJCOPY = TOOLS / "arm-none-eabi-objcopy.exe"
-OBJDUMP = TOOLS / "arm-none-eabi-objdump.exe"
-NM = TOOLS / "arm-none-eabi-nm.exe"
+# ---------------------------------------------------------------------------
+# Rutas portables: la raiz se deduce de la ubicacion de este archivo.
+#   V2000_ROOT       otra raiz del proyecto (opcional)
+#   V2000_TOOLS      carpeta con arm-none-eabi-* (default: <root>/99_NO_FLASHEAR_DESARROLLO/tools/bin)
+#   V2000_TOOLCHAIN  gcc | clang (default: gcc si esta arm-none-eabi-gcc; si no, clang + ld.lld)
+# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent
+V2000_ROOT = Path(os.environ.get("V2000_ROOT") or ROOT.parents[1])
+TOOLS = Path(os.environ.get("V2000_TOOLS", str(V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "tools" / "bin")))
+_EXE = ".exe" if os.name == "nt" else ""
 
-STOCK_DIR = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b")
+
+def _tool(name: str) -> Path:
+    cand = TOOLS / f"{name}{_EXE}"
+    if cand.is_file():
+        return cand
+    found = shutil.which(name)
+    return Path(found) if found else cand
+
+
+GCC = _tool("arm-none-eabi-gcc")
+TOOLCHAIN = os.environ.get("V2000_TOOLCHAIN") or ("gcc" if GCC.is_file() or not shutil.which("clang") else "clang")
+if TOOLCHAIN == "clang":
+    GCC = _tool("clang")
+    OBJCOPY = _tool("llvm-objcopy")
+    OBJDUMP = _tool("llvm-objdump")
+    NM = _tool("llvm-nm")
+else:
+    OBJCOPY = _tool("arm-none-eabi-objcopy")
+    OBJDUMP = _tool("arm-none-eabi-objdump")
+    NM = _tool("arm-none-eabi-nm")
+
+STOCK_DIR = V2000_ROOT / "99_NO_FLASHEAR_DESARROLLO" / "scratch" / "fw_b28b"
 STOCK_USER_IMG = STOCK_DIR / "EXEC_USER_IMAGE.bin"
 STOCK_MMI_RES = STOCK_DIR / "mmi_res_240X320.bin"
-STOCK_PAC = Path(r"C:\V2000\02_BACKUP_STOCK_V05\CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac")
-FOX_PAC = Path(r"C:\V2000\01_FLASHEAR_AQUI\CT16S_V2000_B28B_FOX_S30.pac")
+STOCK_PAC = V2000_ROOT / "02_BACKUP_STOCK_V05" / "CT16S_LS01_240X320_B28B_V2000_IPS_V05_10222025.pac"
+FOX_PAC = V2000_ROOT / "01_FLASHEAR_AQUI" / "CT16S_V2000_B28B_FOX_S30.pac"
 
 OUT_DIR = ROOT / "out"
 ELF_PATH = OUT_DIR / "sms_v2.elf"
 BIN_PATH = OUT_DIR / "sms_v2_payload.bin"
 OUT_USER_IMG = OUT_DIR / "EXEC_USER_IMAGE.bin"
 OUT_MMI_RES = OUT_DIR / "mmi_res_240X320.bin"
-OUT_PAC = OUT_DIR / "CT16S_LS01_240X320_B28B_V2000_SMS_V2.pac"
-OUT_PAC_HEB = OUT_DIR / "CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac"
-DELIVERY_PAC = Path(r"C:\V2000\05_ROM_LISTA_PARA_FLASHEAR\CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac")
+# Nombre propio: los de antes son iguales a los de ROMs que en el telefono se reiniciaban.
+OUT_PAC = OUT_DIR / "V2000_ROM_V3.pac"
+DELIVERY_PAC = V2000_ROOT / "05_ROM_LISTA_PARA_FLASHEAR" / "V2000_ROM_V3.pac"
 
 USER_BASE = 0x88000000
+# SHA-256 del EXEC_USER_IMAGE.bin de Stock V05 10222025: todos los VAs de este script valen solo para el
+STOCK_USER_SHA256 = "774161dc80171c73128c47c8168ad576ef7eba9677863309493a20d695925b03"
 PAYLOAD_BASE = 0x88D24000
 PAYLOAD_MAX = 256 * 1024
 
@@ -42,6 +72,12 @@ SRCS = [
     "src/sms_v2_ui_list.c",
     "src/sms_v2_ui_thread.c",
     "src/sms_v2_ui_compose.c",
+    "src/sms_v2_voice.c",
+    "src/sms_v2_voice_red.c",
+    "src/voz/vd_client.c",
+    "src/voz/vd_crypto.c",
+    "src/voz/vd_adpcm.c",
+    "src/voz/vd_conf.c",
     "src/sms_v2_main.c",
     "apps/hebrew_cal/jewish_core.c",
 ]
@@ -184,6 +220,106 @@ def load_elf_symbols(elf_path: Path) -> dict:
         if len(parts) >= 3:
             syms[parts[2]] = int(parts[0], 16)
     return syms
+
+
+# ---------------------------------------------------------------------------
+# Compilacion endurecida para UMS9117 (MOCOR 20A)
+#  - -mno-unaligned-access: el Kernel V05/V09 deja SCTLR.A = 1 (MMU_Init
+#    0x81AC68A0/0x81AC6910). Un LDR/STR desalineado = Data Abort = reinicio
+#    (causa exacta del apagado de ROM #2, ARCHIVO_MAESTRO seccion 23).
+#  - Gates: 0 accesos desalineados, frames <= 512 B y sin alloca/VLA, y
+#    profundidad maxima de pila de nuestro codigo <= MAX_CHAIN_STACK.
+# ---------------------------------------------------------------------------
+CFLAGS = [
+    "-mcpu=cortex-a7", "-mthumb", "-mno-unaligned-access",
+    "-ffreestanding", "-nostdlib", "-fno-builtin",
+    "-O2", "-Wall", "-Wextra", "-Werror",
+    # Dictado por 4G. Sin servidor configurado en el telefono no llama a ninguna API de audio ni de red.
+    # V2000_DICTADO=0 lo deja afuera por completo.
+    *(["-DSMSV2_VOICE_BACKEND=3", "-DSMSV2_VOICE_APIS_VERIFIED=1"] if os.environ.get("V2000_DICTADO", "1") != "0" else []),
+]
+LINK_LIBS = ["-lgcc"]
+if TOOLCHAIN == "clang":
+    # Mismas opciones que GCC. ld.lld no trae libgcc: la division de 64 bits sale de
+    # toolchain_clang/aeabi_int64.c y cualquier otra __aeabi_* faltante corta el enlace.
+    # -Wno-string-concatenation: aviso solo de clang sobre "\xC3\xAD" "o" (corte a proposito
+    # para que el escape hexadecimal no se coma la letra siguiente); GCC no lo tiene.
+    CFLAGS = ["--target=arm-none-eabi", "-mfloat-abi=soft", *CFLAGS, "-Wno-string-concatenation"]
+    LINK_LIBS = ["-fuse-ld=lld", "-Wl,--no-undefined"]
+TOOLCHAIN_SRCS = ["toolchain_clang/aeabi_int64.c"] if TOOLCHAIN == "clang" else []
+
+from payload_gates import gate_unaligned, gate_stack_frames, gate_call_chain  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# FIX ANTI-BOOTLOOP 1500 SMS: pool de MMISMS_CreateOrderList
+# Con 1500 SMS, MMISMS pide (1500 + 200 + 60) x 120 B = 211,200 B contiguos.
+# En V09 eso salia del "Static Byte Heap" (0x22222222, solo 918 KB para todo
+# el RTOS) -> TX_NO_MEMORY -> SCI_ASSERT -> bootloop real en hardware
+# (ARCHIVO_MAESTRO seccion 21). El fix es pedir al "Dynamic App Heap"
+# (0x44444444, ~6 MB). En V05 la direccion no esta catalogada todavia, asi que
+# la buscamos por firma y SOLO parcheamos si hay exactamente 1 candidato.
+# ---------------------------------------------------------------------------
+def _thumb_movw_imm32_regs(img: bytearray, imm_hw2_lo: int):
+    """Yield (offset, rd) de 'mov.w rd, #imm' (T2, imm replicado) para rd en r0..r7."""
+    for rd in range(8):
+        pat = bytes([0x4F, 0xF0, imm_hw2_lo, 0x30 | rd])
+        start = 0
+        while True:
+            i = img.find(pat, start)
+            if i < 0:
+                break
+            if i % 2 == 0:
+                yield i, rd
+            start = i + 2
+
+
+def locate_orderlist_pool(img: bytearray, cs) -> list:
+    cands = []
+    for off, rd in _thumb_movw_imm32_regs(img, 0x22):
+        win = bytes(img[max(0, off - 96): off + 96])
+        has_120 = False
+        for j in range(0, len(win) - 1, 2):
+            # movs rX, #0x78 (16-bit)  /  mov.w rX, #0x78  /  movw rX, #0x78
+            if win[j] == 0x78 and (win[j + 1] & 0xF8) == 0x20:
+                has_120 = True
+            if j + 3 < len(win) and win[j:j + 2] == b"\x4f\xf0" and win[j + 2] == 0x78 and (win[j + 3] & 0xF0) == 0x00:
+                has_120 = True
+            if j + 3 < len(win) and win[j + 1] == 0xF2 and (win[j] & 0xF0) == 0x40 and win[j + 2] == 0x78 and (win[j + 3] & 0x70) == 0x00:
+                has_120 = True
+        if not has_120:
+            continue
+        va = USER_BASE + off
+        ins = list(cs.disasm(bytes(img[off:off + 4]), va))
+        if ins and ins[0].mnemonic.startswith("mov") and "#0x22222222" in ins[0].op_str:
+            cands.append((va, rd))
+    return cands
+
+
+def apply_orderlist_pool_fix(img: bytearray, cs, apply_patch, forced_va, skip: bool) -> None:
+    print("\n== FIX anti-bootloop 1500 SMS (MMISMS_CreateOrderList -> Dynamic App Heap) ==")
+    if skip:
+        print("  !!! ADVERTENCIA: --sin-fix-orderlist. Con 1500 SMS esto puede causar BOOTLOOP (seccion 21).")
+        return
+    if forced_va is not None:
+        off = forced_va - USER_BASE
+        cur = bytes(img[off:off + 4])
+        if cur[0:3] != bytes([0x4F, 0xF0, 0x22]) or (cur[3] & 0xF8) != 0x30:
+            raise RuntimeError(f"--orderlist-va 0x{forced_va:08x}: se esperaba mov.w rX,#0x22222222, hay {cur.hex()}")
+        cands = [(forced_va, cur[3] & 7)]
+    else:
+        cands = locate_orderlist_pool(img, cs)
+    for va, rd in cands:
+        print(f"  candidato: 0x{va:08x} mov.w r{rd}, #0x22222222")
+    if len(cands) != 1:
+        raise RuntimeError(
+            f"FIX ORDERLIST: {len(cands)} candidatos (se necesita exactamente 1). "
+            "Verifica MMISMS_CreateOrderList en Stock V05 con "
+            ".agents/skills/mocor-v2000/scripts/inspect_stock_api.py y pasa --orderlist-va 0x... "
+            "(o --sin-fix-orderlist bajo tu responsabilidad).")
+    va, rd = cands[0]
+    apply_patch(va, "mov", bytes([0x4F, 0xF0, 0x44, 0x30 | rd]),
+                "SMS1500 OrderList pool 0x22222222 (Static 918KB) -> 0x44444444 (Dynamic App Heap)")
 
 
 def sprd_crc16(data: bytes) -> int:
@@ -579,7 +715,7 @@ def repack_pac(stock_pac: Path, new_user_bytes: bytes, new_mmi_res_bytes: bytes,
     print(f"PAC verified OK: EXEC_USER_IMAGE.bin + mmi_res_240X320.bin updated, other {file_count - 2} entries SHA-256 identical, wCRC1=0x{wcrc1:04x}, wCRC2=0x{wcrc2:04x}.")
 
 
-def build():
+def compile_payload():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     # 0. Sync C theme header from declarative theme_nokia.json
@@ -601,17 +737,26 @@ def build():
         if src_rel:
             app_srcs.append(src_rel)
 
-    cmd = [
-        GCC, "-mcpu=cortex-a7", "-mthumb", "-ffreestanding", "-nostdlib", "-fno-builtin",
-        "-O2", "-Wall", "-Wextra", "-Werror", "-Iinclude", *app_incs, "-T", "custom.ld",
-        *SRCS, *app_srcs, "-lgcc", "-o", str(ELF_PATH),
-    ]
-    run_checked(cmd)
+    objs = []
+    su_files = []
+    obj_dir = OUT_DIR / "obj"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    for src in [*SRCS, *app_srcs, *TOOLCHAIN_SRCS]:
+        stem = Path(src).with_suffix("").as_posix().replace("/", "__")
+        obj = obj_dir / f"{stem}.o"
+        run_checked([GCC, *CFLAGS, "-Iinclude", *app_incs, "-fstack-usage", "-c", src, "-o", obj])
+        objs.append(obj)
+        su_files.append(obj.with_suffix(".su"))
+    run_checked([GCC, *CFLAGS, "-T", "custom.ld", *objs, *LINK_LIBS, "-o", str(ELF_PATH)])
     hdrs = run_checked([OBJDUMP, "-h", ELF_PATH]).stdout
     for line in hdrs.splitlines():
         parts = line.split()
         if len(parts) >= 3 and parts[1] in (".data", ".bss"):
             assert int(parts[2], 16) == 0, f"Non-zero {parts[1]} size: {parts[2]}"
+    disasm = run_checked([OBJDUMP, "-d", ELF_PATH]).stdout
+    gate_unaligned(disasm)
+    frames = gate_stack_frames(su_files)
+    gate_call_chain(disasm, frames)
     run_checked([OBJCOPY, "-O", "binary", ELF_PATH, BIN_PATH])
 
     payload = BIN_PATH.read_bytes()
@@ -629,8 +774,10 @@ def build():
         "sms_v2_hook_nv8_lock_list",
         "sms_v2_hook_set_folder_nibble",
         "sms_v2_hook_set_folder_nibble_fast",
+        "sms_v2_hook_get_folder_nibble",
         "sms_v2_hook_bootread_me",
         "sms_v2_hook_send_cnf",
+        "sms_v2_hook_status_cnf",
         "sms_v2_hook_sms_ind",
         "sms_v2_hook_status_rep",
         "sms_v2_hook_enter_main",
@@ -657,9 +804,22 @@ def build():
             if entry_sym not in syms:
                 raise RuntimeError(f"Missing registered app entry symbol: {entry_sym}")
             print(f"  app {app['name']:16s} {entry_sym:19s} = 0x{syms[entry_sym]:08x}")
+    return payload, syms, reg_apps
+
+
+def build_payload_only():
+    payload, _syms, _apps = compile_payload()
+    print(f"OK payload {len(payload)} B: gates superados (sin tocar ROM stock).")
+
+
+def build(orderlist_va=None, skip_orderlist_fix=False):
+    payload, syms, reg_apps = compile_payload()
 
     # 2. Prepare Stock V05 EXEC_USER_IMAGE copy
     orig = bytearray(STOCK_USER_IMG.read_bytes())
+    orig_sha = hashlib.sha256(orig).hexdigest()
+    if orig_sha != STOCK_USER_SHA256:
+        raise RuntimeError(f"{STOCK_USER_IMG.name} no es el de Stock V05 10222025: SHA256={orig_sha}")
     orig_dhtb_sz = struct.unpack_from("<I", orig, 0x30)[0]
     assert orig_dhtb_sz == len(orig) - 0x200, f"Unexpected DHTB size: 0x{orig_dhtb_sz:x} vs 0x{len(orig)-0x200:x}"
 
@@ -689,6 +849,8 @@ def build():
     print("\n== Colleague Stable Patches (K1-K8, V1-V3, B1-B3, L1, T3, I1-I4) ==")
     apply_colleague_user_patches(img, apply_patch)
 
+    apply_orderlist_pool_fix(img, cs, apply_patch, orderlist_va, skip_orderlist_fix)
+
     print("\n== F1 Font Scale + Messages V2 Hardware Hooks ==")
     # F1 Font Scaler
     apply_patch(0x8801BD34, "mov", encode_thumb_branch(0x8801BD34, syms["sms_v2_hook_font_conv"], False), "F1 GUI_ConvertSize -> hook")
@@ -705,6 +867,12 @@ def build():
     # 12-byte inline folder nibble write in 0x88b3e6f4..0x88b3e6ff
     p_fldr = encode_thumb_branch(0x88b3e6f4, syms["sms_v2_hook_set_folder_nibble_fast"], True) + (b"\x00\xbf" * 4)
     apply_patch(0x88b3e6f4, "add", p_fldr, "Inline NV17 set nibble")
+
+    # 12 bytes: rutina de borrado (rec_id=r5) leia nv17 como uint32[rec]; equivalente V05 del 0x880BF0E8 de V09
+    off_del = 0x880b61e0 - USER_BASE
+    assert bytes(img[off_del : off_del + 12]) == bytes.fromhex("07eb850000f58050d0f8480c"), "NV17 delete site: bytes inesperados"
+    p_del = struct.pack("<H", 0x4628) + encode_thumb_branch(0x880b61e2, syms["sms_v2_hook_get_folder_nibble"], True) + (b"\x00\xbf" * 3)
+    apply_patch(0x880b61e0, "add", p_del, "Delete SMS: NV17 folder nibble")
 
     # 14-byte inline BootRead1 (rec_id=r7, time=[sp+0x144]) and BootRead2 (rec_id=r6, time=[sp+0x144])
     p_br1 = (
@@ -725,7 +893,8 @@ def build():
     )
     apply_patch(0x88b5bd32, "ldr", p_br2, "BootRead2 RTC+nibble")
 
-    # Signal Switch hooks (Send CNF / MT SMS Ind / Delivery Status Report)
+    # Signal Switch hooks (Status CNF / Send CNF / MT SMS Ind / Delivery Status Report)
+    apply_patch(0x885e8094, "bl", encode_thumb_branch(0x885e8094, syms["sms_v2_hook_status_cnf"], True), "MMISMS Status CNF")
     apply_patch(0x885e80a2, "bl", encode_thumb_branch(0x885e80a2, syms["sms_v2_hook_send_cnf"], True), "MMISMS Send CNF")
     apply_patch(0x885e80b2, "bl", encode_thumb_branch(0x885e80b2, syms["sms_v2_hook_sms_ind"], True), "MMISMS MT Ind")
     apply_patch(0x885e80c0, "bl", encode_thumb_branch(0x885e80c0, syms["sms_v2_hook_status_rep"], True), "MMISMS Status Rep")
@@ -753,6 +922,9 @@ def build():
 
     # 4. Base on friend's FOX_S30 mmi_res_240X320.bin + inject only MainMenu slots 189 (HEBCAL) & 196 (ZMANIM)
     print("\n== mmi_res_240X320.bin (FOX_S30 Base + MainMenu Icons 189/196) ==")
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import nokia_theme_res  # antes faltaba aca: la build completa moria con NameError
     res = bytearray(extract_pac_entry(FOX_PAC, "mmi_res_240X320.bin"))
     nokia_theme_res.apply_fox_new_app_icons_to_res(res)
     OUT_MMI_RES.write_bytes(bytes(res))
@@ -763,14 +935,28 @@ def build():
     user_sha = hashlib.sha256(img).hexdigest()
     print(f"Wrote {OUT_USER_IMG} ({len(img)} bytes, SHA256={user_sha})")
 
-    repack_pac(FOX_PAC, bytes(img), bytes(res), OUT_PAC_HEB)
-    shutil.copy2(OUT_PAC_HEB, OUT_PAC)
+    repack_pac(FOX_PAC, bytes(img), bytes(res), OUT_PAC)
     DELIVERY_PAC.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(OUT_PAC_HEB, DELIVERY_PAC)
-    pac_sha = hashlib.sha256(OUT_PAC_HEB.read_bytes()).hexdigest()
-    print(f"Wrote {OUT_PAC_HEB} ({OUT_PAC_HEB.stat().st_size} bytes, SHA256={pac_sha})")
+    shutil.copy2(OUT_PAC, DELIVERY_PAC)
+    pac_sha = hashlib.sha256(OUT_PAC.read_bytes()).hexdigest()
+    print(f"Wrote {OUT_PAC} ({OUT_PAC.stat().st_size} bytes, SHA256={pac_sha})")
     print(f"Copied ready-to-flash ROM -> {DELIVERY_PAC}")
 
 
+def main():
+    ap = argparse.ArgumentParser(description="Build ROM UNIWA V2000 SMS V2 (Stock V05)")
+    ap.add_argument("--orderlist-va", type=lambda x: int(x, 0), default=None,
+                    help="VA verificada del 'mov.w rX,#0x22222222' de MMISMS_CreateOrderList en V05")
+    ap.add_argument("--sin-fix-orderlist", action="store_true",
+                    help="NO aplicar el fix anti-bootloop (riesgo alto con 1500 SMS)")
+    ap.add_argument("--solo-payload", action="store_true",
+                    help="Compilar y pasar los gates del payload C sin tocar la ROM stock")
+    a = ap.parse_args()
+    if a.solo_payload:
+        build_payload_only()
+        return
+    build(a.orderlist_va, a.sin_fix_orderlist)
+
+
 if __name__ == "__main__":
-    build()
+    main()

@@ -1,0 +1,3 @@
+# Motor local alternativo: Whisper con CTranslate2
+-r requirements.txt
+faster-whisper>=1.1,<2

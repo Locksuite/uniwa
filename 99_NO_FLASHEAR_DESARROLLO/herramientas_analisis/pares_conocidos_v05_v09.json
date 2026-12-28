@@ -1,0 +1,230 @@
+{
+ "SCI_ALLOCA": [
+  "0x8809e1fc",
+  "0x880a1b14"
+ ],
+ "SCI_ALLOC": [
+  "0x8809e42c",
+  "0x880a1d3c"
+ ],
+ "SCI_FREE": [
+  "0x8809e444",
+  "0x880a1d4c"
+ ],
+ "SCI_MEMCPY": [
+  "0x8809e48c",
+  "0x880a1d8c"
+ ],
+ "SCI_MEMCLR": [
+  "0x8809e45c",
+  "0x880a1d84"
+ ],
+ "SCI_TraceLow": [
+  "0x8809e464",
+  "0x880a1d5c"
+ ],
+ "EFS_NvitemRead": [
+  "0x8809e1b4",
+  "0x880a1abc"
+ ],
+ "EFS_NvitemWrite": [
+  "0x8809de04",
+  "0x880a1ac4"
+ ],
+ "TM_GetSysDate": [
+  "0x8809e204",
+  "0x880a1b2c"
+ ],
+ "TM_GetSysTime": [
+  "0x8809e1c4",
+  "0x880a1b34"
+ ],
+ "MMK_CreateWin": [
+  "0x88b2745c",
+  "0x88364010"
+ ],
+ "MMK_CloseWin": [
+  "0x885fa242",
+  "0x8836674e"
+ ],
+ "MMK_IsOpenWin": [
+  "0x88b280e6",
+  "0x88364c9a"
+ ],
+ "MMK_IsFocusWin": [
+  "0x88b28682",
+  "0x88365236"
+ ],
+ "MMK_GetFocusWinHandle": [
+  "0x88b28654",
+  "0x88365208"
+ ],
+ "MMK_GetWinAddDataPtr": [
+  "0x88b28724",
+  "0x883652d8"
+ ],
+ "MMK_SetAtvCtrl": [
+  "0x8835c12c",
+  "0x880b9ebc"
+ ],
+ "MMK_GetCtrlHandleByWin": [
+  "0x8835bec0",
+  "0x880b9c50"
+ ],
+ "MMK_SendMsg": [
+  "0x8835a552",
+  "0x8835b432"
+ ],
+ "MMK_StopTimer": [
+  "0x88b29c9a",
+  "0x88b4adf2"
+ ],
+ "GUISTR_DrawTextToLCDInRect": [
+  "0x885eb3da",
+  "0x880b6e96"
+ ],
+ "GUISTR_GetStringWidth": [
+  "0x885e9a80",
+  "0x880b553c"
+ ],
+ "GUI_GetStringWidth": [
+  "0x8801bda6",
+  "0x88584108"
+ ],
+ "MMITHEME_StoreUpdateRect": [
+  "0x88ad21cc",
+  "0x882ec080"
+ ],
+ "CTRLBASEEDIT_GetString": [
+  "0x880aa19e",
+  "0x885d1e32"
+ ],
+ "CTRLBASEEDIT_SetString": [
+  "0x880aa1da",
+  "0x885d1e6e"
+ ],
+ "CTRLBASEEDIT_ClearAllStr": [
+  "0x880aa2cc",
+  "0x885d1f60"
+ ],
+ "MMINV_Read": [
+  "0x885fac34",
+  "0x88b50d98"
+ ],
+ "MMINV_Write": [
+  "0x885fad18",
+  "0x88b50e7c"
+ ],
+ "MMIRES_GetText": [
+  "0x885fab84",
+  "0x88b50ce8"
+ ],
+ "MMI_IsTFCardExist": [
+  "0x88b366ee",
+  "0x88b5af3a"
+ ],
+ "GUILCD_GetInfo": [
+  "0x880ad228",
+  "0x88b4bd2c"
+ ],
+ "MMIPUB_OpenAlertWin": [
+  "0x88b33a3c",
+  "0x88b47c5c"
+ ],
+ "SFS_CreateFileInternal": [
+  "0x88351c12",
+  "0x885d4402"
+ ],
+ "SFS_CreateDirectory": [
+  "0x88351dc4",
+  "0x885d45b4"
+ ],
+ "SFS_DeleteFileInternal": [
+  "0x88351ea6",
+  "0x885d4696"
+ ],
+ "SFS_CloseFile": [
+  "0x8835262c",
+  "0x885d4e1c"
+ ],
+ "SFS_ReadFileInternal": [
+  "0x8835265e",
+  "0x885d4e4e"
+ ],
+ "SFS_WriteFileInternal": [
+  "0x883526b6",
+  "0x885d4ea6"
+ ],
+ "SFS_GetFileSizeInternal": [
+  "0x88352816",
+  "0x885d5006"
+ ],
+ "SFS_FindClose": [
+  "0x88352b8e",
+  "0x885d537e"
+ ],
+ "OrderList_pool_insn": [
+  "0x88b3c56c",
+  "0x880ac6b8"
+ ],
+ "MMISMS_CreateOrderList": [
+  "0x88b3c52e",
+  "0x880ac67a"
+ ],
+ "ReadNvSms": [
+  "0x88aae34a",
+  "0x882db516"
+ ],
+ "WriteNvSms": [
+  "0x88aae384",
+  "0x882db550"
+ ],
+ "GetMaxNvSms": [
+  "0x88aae3a6",
+  "0x882db572"
+ ],
+ "DelAllNvSms": [
+  "0x88aae3bc",
+  "0x882db588"
+ ],
+ "NV8_Get": [
+  "0x88aae3f8",
+  "0x882db5c4"
+ ],
+ "NV8_Set": [
+  "0x88aae422",
+  "0x882db5ee"
+ ],
+ "NV17_Write": [
+  "0x88aae470",
+  "0x882db63c"
+ ],
+ "NV8_LockList": [
+  "0x88b3d910",
+  "0x880ada5c"
+ ],
+ "SetNvFolderType": [
+  "0x885e8f2c",
+  "0x885ef254"
+ ],
+ "NV17_delete_site": [
+  "0x880b61e0",
+  "0x880bf0e8"
+ ],
+ "BootRead1_site": [
+  "0x88b5b93e",
+  "0x885d05ce"
+ ],
+ "BootRead2_site": [
+  "0x88b5bd32",
+  "0x885d09c2"
+ ],
+ "g_mmisms_order": [
+  "0x81ACE798",
+  "0x81ACBB84"
+ ],
+ "NV17_RAM": [
+  "0x81AD05A0",
+  "0x81ACD98C"
+ ]
+}

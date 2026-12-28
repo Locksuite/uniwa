@@ -54,8 +54,11 @@ static uint8 hc_is_israel(const SmsV2PersistNv *nv) {
     return c->is_israel;
 }
 
-static uint8 hc_candles_min(const SmsV2PersistNv *nv) {
+static uint8 hc_candles_min(const SmsV2PersistNv *nv, uint8 city_idx) {
     static const uint8 kMin[5] = { 18u, 18u, 20u, 30u, 40u };
+    if (nv->zman_candles_idx == 0u) {
+        return (city_idx == 18u) ? 40u : 18u;
+    }
     return kMin[(nv->zman_candles_idx < 5u) ? nv->zman_candles_idx : 0u];
 }
 
@@ -69,7 +72,7 @@ static void hc_sync_day(HebrewCalState *st) {
     const SmsV2PersistNv *nv = sms_v2_persist();
     uint8 il = hc_is_israel(nv);
     uint8 city = (nv->zman_city_idx < JC_CITY_COUNT) ? nv->zman_city_idx : 0u;
-    uint8 velas = hc_candles_min(nv);
+    uint8 velas = hc_candles_min(nv, city);
 
     st->today_rd = jc_today_rd();
     jc_rd_to_greg(st->rd, &st->g);
@@ -87,7 +90,7 @@ static void hc_sync_day(HebrewCalState *st) {
 
         JcDayInfo tmp;
         for (uint8 d = 0u; d < st->grid_days && d < 30u; d++) {
-            jc_get_day_info(rd1 + (int32)d, il, &tmp);
+            jc_get_day_info_ex(rd1 + (int32)d, il, &tmp, 0u);
             st->cells[d].flags = tmp.flags;
             st->cells[d].chanukah_day = tmp.chanukah_day;
             st->cells[d].omer_day = tmp.omer_day;
@@ -186,7 +189,7 @@ static void hc_draw_grid(const GUI_LCD_DEV_INFO *dev, const NokiaFontSizes *f, H
                 (unsigned)st->g.gd, jc_greg_month_short(st->g.gm), (int)st->g.gy);
     sdk_sprintf(l_heb, "%u %s %d", (unsigned)st->h.hd,
                 jc_heb_month_short(st->h.hm, st->h.leap), (int)st->h.hy);
-    nokia_draw_ascii(dev, 14, 208, 146, 225, l_greg, f->meta, S30_WHITE_888, ALIGN_LEFT);
+    nokia_draw_ascii(dev, 14, 208, 138, 225, l_greg, f->meta, S30_WHITE_888, ALIGN_LEFT);
     nokia_draw_ascii(dev, 140, 208, 228, 225, l_heb, f->meta, S30_ACCENT_888, ALIGN_RIGHT);
 
     char l_hol[40];
@@ -247,7 +250,7 @@ static void hc_draw_detail(const GUI_LCD_DEV_INFO *dev, const NokiaFontSizes *f,
     nokia_draw_ascii(dev, 14, 53, 226, 73, hline, f->body, S30_ACCENT_888, ALIGN_LEFT);
     nokia_draw_ascii(dev, 14, 74, 226, 92, gline, f->meta, S30_WHITE_888, ALIGN_LEFT);
 
-    char ev[42];
+    char ev[52];
     if (st->info.holiday_name[0]) sdk_sprintf(ev, "Evento: %s", st->info.holiday_name);
     else if (st->info.rosh_chodesh[0]) sdk_sprintf(ev, "%s", st->info.rosh_chodesh);
     else sdk_sprintf(ev, "D\xC3\xAD" "a regular");

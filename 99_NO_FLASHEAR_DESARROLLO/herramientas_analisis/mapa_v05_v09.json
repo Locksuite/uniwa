@@ -1,0 +1,2932 @@
+{
+ "sdk": {
+  "sdk_AppendDestAddr": {
+   "src": "0x88B41179",
+   "va": "0x880A3CB8",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "15/15",
+   "notas": [
+    "firma 24B unica, coincide hasta 258B",
+    "firma: unica",
+    "sitios probados: 12 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880A3CB9",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_ClearDestList": {
+   "src": "0x88B4116D",
+   "va": "0x880A3CAC",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "9/9",
+   "notas": [
+    "firma 26B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 6 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880A3CAD",
+   "primera_instr": "ldr r0, [pc, #0x138]  |  ldr r0, [pc, #0x138]"
+  },
+  "sdk_EDIT_ClearAllStr": {
+   "src": "0x880AA2CD",
+   "va": "0x885D1F60",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D1F61",
+   "primera_instr": "push {r2, r3, r4, r5, r6, lr}  |  push {r2, r3, r4, r5, r6, lr}"
+  },
+  "sdk_EDIT_GetString": {
+   "src": "0x880AA19F",
+   "va": "0x885D1E32",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 26B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D1E33",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_EDIT_SetDispImIcon": {
+   "src": "0x88AF75AF",
+   "va": "0x88328E26",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "8/8",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 5 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88328E27",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_EDIT_SetDividingLine": {
+   "src": "0x880AA553",
+   "va": "0x885D21E6",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 26B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D21E7",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_EDIT_SetFont": {
+   "src": "0x88AF7603",
+   "va": "0x88328E7A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/5",
+   "notas": [
+    "firma 24B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88328E7B",
+   "primera_instr": "push {r2, r3, r4, r5, r6, lr}  |  push {r2, r3, r4, r5, r6, lr}"
+  },
+  "sdk_EDIT_SetHandleRedKey": {
+   "src": "0x880AA573",
+   "va": "0x885D2206",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "11/11",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 8 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D2207",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_EDIT_SetString": {
+   "src": "0x880AA1DB",
+   "va": "0x885D1E6E",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D1E6F",
+   "primera_instr": "push {r0, r1, r2, r4, r5, r6, r7, lr}  |  push {r0, r1, r2, r4, r5, r6, r7, lr}"
+  },
+  "sdk_EDIT_SetStyle": {
+   "src": "0x880AA6C5",
+   "va": "0x885D2358",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 258B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D2359",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_EFS_NvRead": {
+   "src": "0x8809E1B4",
+   "va": "0x880A1ABC",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "kernel 0x80A41135 -> 0x80A41135",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_EFS_NvWrite": {
+   "src": "0x8809DE04",
+   "va": "0x880A1AC4",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "14/14",
+   "notas": [
+    "kernel 0x80A41145 -> 0x80A41145",
+    "sitios probados: 12 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_EnterCellBcastWin": {
+   "src": "0x88B55F21",
+   "va": "0x88088E8C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 4 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88088E8D",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_EnterClassicSms": {
+   "src": "0x88B72CE7",
+   "va": "0x880D098A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880D098B",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_EnterSimMsgWin": {
+   "src": "0x8838DD9D",
+   "va": "0x8838E2C0",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/5",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8838E2C1",
+   "primera_instr": "ldr r0, [pc, #0x3e8]  |  ldr r0, [pc, #0x3e8]"
+  },
+  "sdk_EnterStockSetWin": {
+   "src": "0x88B73011",
+   "va": "0x8839B8D4",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/6",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "otras": {
+    "0x88B8DF68": [
+     1,
+     [
+      "llamadas"
+     ]
+    ]
+   },
+   "confianza": "alta",
+   "va_llamada": "0x8839B8D5",
+   "primera_instr": "b #0x88b72fe8  |  b #0x8839b8ac"
+  },
+  "sdk_EnterVoicemailWin": {
+   "src": "0x88384F47",
+   "va": "0x88B6E91E",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/5",
+   "notas": [
+    "firma 26B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B6E91F",
+   "primera_instr": "movs r1, #0  |  movs r1, #0"
+  },
+  "sdk_GUIAPICTRL_SetBothRect": {
+   "src": "0x887E5C41",
+   "va": "0x887F9E28",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x887F9E29",
+   "primera_instr": "push.w {r2, r3, r4, r5, r6, r7, r8, lr}  |  push.w {r2, r3, r4, r5, r6, r7, r8, lr}"
+  },
+  "sdk_GUIAPICTRL_SetRect": {
+   "src": "0x887E5BAB",
+   "va": "0x887F9D92",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 66B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x887F9D93",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_GUISTR_DrawTextInRect": {
+   "src": "0x885EB3DB",
+   "va": "0x880B6E96",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "25/25",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B6E97",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_GUISTR_Width": {
+   "src": "0x885E9A81",
+   "va": "0x880B553C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B553D",
+   "primera_instr": "push {r3, lr}  |  push {r3, lr}"
+  },
+  "sdk_GUI_FillRect": {
+   "src": "0x880B0311",
+   "va": "0x88B4EE14",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 64B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B4EE15",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, lr}  |  push.w {r4, r5, r6, r7, r8, lr}"
+  },
+  "sdk_GetAddrByOrder": {
+   "src": "0x88388FFD",
+   "va": "0x885CE4E4",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "19/19",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 16 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885CE4E5",
+   "primera_instr": "push.w {r3, r4, r5, r6, r7, r8, sb, lr}  |  push.w {r3, r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_GetBoxCount": {
+   "src": "0x88B3CDC1",
+   "va": "0x880ACF0C",
+   "metodos": [
+    "firma_corta",
+    "llamadas"
+   ],
+   "votos": "16/16",
+   "notas": [
+    "firma debil (solo 24B y la funcion sigue), no vota: 0x880ACF0C",
+    "firma: unica",
+    "sitios probados: 15 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880ACF0D",
+   "primera_instr": "mov r3, r0  |  mov r3, r0"
+  },
+  "sdk_GetCurOrderId": {
+   "src": "0x885E8733",
+   "va": "0x885EEA5A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 26B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885EEA5B",
+   "primera_instr": "ldr r0, [pc, #0x160]  |  ldr r0, [pc, #0x160]"
+  },
+  "sdk_GetCurTimeSec": {
+   "src": "0x880B2B89",
+   "va": "0x8838C91C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8838C91D",
+   "primera_instr": "push {lr}  |  push {lr}"
+  },
+  "sdk_GetOrderByBox": {
+   "src": "0x88B3BE1B",
+   "va": "0x880ABF66",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 23 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880ABF67",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, lr}  |  push.w {r4, r5, r6, r7, r8, lr}"
+  },
+  "sdk_GetPBName": {
+   "src": "0x88B5BFE9",
+   "va": "0x885D0C78",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "9/9",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 6 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885D0C79",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_GetPBName_Stock": {
+   "src": "0x88B3B80D",
+   "va": "0x880AB958",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "7/7",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 4 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880AB959",
+   "primera_instr": "push.w {r1, r2, r3, r4, r5, r6, r7, r8, sb, lr}  |  push.w {r1, r2, r3, r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_IGUICTRL_GetCtrlHandle": {
+   "src": "0x88B4D25D",
+   "va": "0x88B6C5AC",
+   "metodos": [
+    "firma",
+    "llamadas",
+    "thunk"
+   ],
+   "votos": "29/29",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B6C5AD",
+   "primera_instr": "b.w #0x883858d0  |  b.w #0x88b6f2a8"
+  },
+  "sdk_IM_GetMethod": {
+   "src": "0x88064D2D",
+   "va": "0x88B23D08",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B23D09",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_IM_GetType": {
+   "src": "0x88064D1B",
+   "va": "0x88B23CF6",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "8/8",
+   "notas": [
+    "firma 24B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 5 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B23CF7",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_IsSimOk": {
+   "src": "0x88360E4B",
+   "va": "0x88355166",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88355167",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMINV_Read": {
+   "src": "0x885FAC35",
+   "va": "0x88B50D98",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "25/25",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B50D99",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_MMINV_Write": {
+   "src": "0x885FAD19",
+   "va": "0x88B50E7C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma 26B unica, coincide hasta 64B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B50E7D",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, lr}  |  push.w {r4, r5, r6, r7, r8, lr}"
+  },
+  "sdk_MMIPB_ExtractToDest": {
+   "src": "0x88B656A5",
+   "va": "0x880C5FD4",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880C5FD5",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, lr}  |  push.w {r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_MMISMS_SaveNumToPB": {
+   "src": "0x88389411",
+   "va": "0x885CE8F8",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885CE8F9",
+   "primera_instr": "push {r4, r5, r6, r7, lr}  |  push {r4, r5, r6, r7, lr}"
+  },
+  "sdk_MMK_CloseWin": {
+   "src": "0x885FA243",
+   "va": "0x8836674E",
+   "metodos": [
+    "firma_corta",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma debil (solo 32B y la funcion sigue), no vota: 0x8836674E",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8836674F",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_MMK_CreateControl": {
+   "src": "0x8835BC05",
+   "va": "0x880B9994",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B9995",
+   "primera_instr": "push {r4, r5, r6, r7, lr}  |  push {r4, r5, r6, r7, lr}"
+  },
+  "sdk_MMK_CreateWin": {
+   "src": "0x88B2745D",
+   "va": "0x88364010",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88364011",
+   "primera_instr": "push {r4, r5, lr}  |  push {r4, r5, lr}"
+  },
+  "sdk_MMK_GetCtrlHandle": {
+   "src": "0x8835BEC1",
+   "va": "0x880B9C50",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B9C51",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMK_GetCtrlPtr": {
+   "src": "0x8835BE9B",
+   "va": "0x880B9C2A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B9C2B",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMK_GetFocusWin": {
+   "src": "0x88B28655",
+   "va": "0x88365208",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88365209",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_MMK_GetWinAddData": {
+   "src": "0x88B287E3",
+   "va": "0x88365396",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 26B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88365397",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMK_GetWinAddDataPtr": {
+   "src": "0x88B28725",
+   "va": "0x883652D8",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x883652D9",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMK_IsFocusWin": {
+   "src": "0x88B28683",
+   "va": "0x88365236",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88365237",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_MMK_IsOpenWin": {
+   "src": "0x88B280E7",
+   "va": "0x88364C9A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88364C9B",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MMK_PostMsg": {
+   "src": "0x8835A611",
+   "va": "0x8835B4F0",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "firma 24B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8835B4F1",
+   "primera_instr": "push.w {r3, r4, r5, r6, r7, r8, sb, lr}  |  push.w {r3, r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_MMK_SendMsg": {
+   "src": "0x8835A553",
+   "va": "0x8835B432",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 258B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8835B433",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_MMK_SetActiveCtrl": {
+   "src": "0x8835C025",
+   "va": "0x880B9DB4",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "10/10",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 7 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880B9DB5",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_MMK_SetCtrlDisableActive": {
+   "src": "0x8835C423",
+   "va": "0x880BA1B2",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880BA1B3",
+   "primera_instr": "push {r3, r4, r5, r6, r7, lr}  |  push {r3, r4, r5, r6, r7, lr}"
+  },
+  "sdk_MMK_SetWinAddData": {
+   "src": "0x88B287CB",
+   "va": "0x8836537E",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "25/25",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8836537F",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_MMK_StartWinTimer": {
+   "src": "0x88B29C5D",
+   "va": "0x88B4ADB4",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B4ADB5",
+   "primera_instr": "push.w {r1, r2, r3, r4, r5, r6, r7, r8, sb, lr}  |  push.w {r1, r2, r3, r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_MMK_StopTimer": {
+   "src": "0x88B29C9B",
+   "va": "0x88B4ADF2",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "firma 34B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B4ADF3",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_MNSMS_GetSmsNum": {
+   "src": "0x8809DF94",
+   "va": "0x880A19AC",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x80E73113 -> 0x80E73113",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_MNSMS_UpdateSmsStatus": {
+   "src": "0x8809DFB4",
+   "va": "0x880A1A0C",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x80E73319 -> 0x80E73319",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_MainMenu_GetStaticItemData": {
+   "src": "0x8839FCC9",
+   "va": "0x88B99E68",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B99E69",
+   "primera_instr": "push.w {r3, r4, r5, r6, r7, r8, sb, sl, fp, lr}  |  push.w {r3, r4, r5, r6, r7, r8, sb, sl, fp, lr}"
+  },
+  "sdk_MakeCall": {
+   "src": "0x88349F17",
+   "va": "0x8834B4DA",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8834B4DB",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}"
+  },
+  "sdk_NV_ReadSmsItem": {
+   "src": "0x88AAE34B",
+   "va": "0x882DB516",
+   "metodos": [
+    "firma",
+    "puntero",
+    "tabla"
+   ],
+   "votos": "7/7",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 0 llamadas, 2 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x882DB517",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_OpenPBPicker": {
+   "src": "0x88AF7B53",
+   "va": "0x8832AD2A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "16/16",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 14 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8832AD2B",
+   "primera_instr": "push {r1, r2, r3, r4, r5, lr}  |  push {r1, r2, r3, r4, r5, lr}"
+  },
+  "sdk_PB_GetNameByNumber": {
+   "src": "0x88AF7C53",
+   "va": "0x8832AE2A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "25/25",
+   "notas": [
+    "firma 24B unica, coincide hasta 258B",
+    "firma: unica",
+    "sitios probados: 23 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8832AE2B",
+   "primera_instr": "push {r0, r1, r2, r3, r4, r5, r6, lr}  |  push {r0, r1, r2, r3, r4, r5, r6, lr}"
+  },
+  "sdk_SCI_ALLOCA": {
+   "src": "0x8809E1FC",
+   "va": "0x880A1B14",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "kernel 0x810E36A3 -> 0x810E36A3",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_SCI_FREE": {
+   "src": "0x8809E444",
+   "va": "0x880A1D4C",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x810E3707 -> 0x810E3707",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_SCI_MEMCLR": {
+   "src": "0x8809E45C",
+   "va": "0x880A1D84",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x810E83F1 -> 0x810E83F1",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_SCI_MEMCPY": {
+   "src": "0x8809E48C",
+   "va": "0x880A1D8C",
+   "metodos": [
+    "llamadas"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "kernel 0x810E71DC -> 0x810E71DC",
+    "2 veneers apuntan ahi: ['0x880a02fc', '0x880a1d8c']",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_SMS_ExtractReadBody": {
+   "src": "0x885C74AF",
+   "va": "0x8838759A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8838759B",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_SMS_GetReadContent": {
+   "src": "0x885E9019",
+   "va": "0x885EF340",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "8/8",
+   "notas": [
+    "firma 32B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 5 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885EF341",
+   "primera_instr": "ldr r1, [pc, #0x188]  |  ldr r1, [pc, #0x188]"
+  },
+  "sdk_SMS_IsInit": {
+   "src": "0x885E7DCF",
+   "va": "0x885EE0F6",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "firma 24B unica, coincide hasta 64B",
+    "firma: unica",
+    "sitios probados: 21 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885EE0F7",
+   "primera_instr": "push {r4, r5, r6, lr}  |  push {r4, r5, r6, lr}"
+  },
+  "sdk_SMS_IsOrderReady": {
+   "src": "0x885E8A6F",
+   "va": "0x885EED96",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "16/16",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 13 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885EED97",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "sdk_SMS_ReadByOrder": {
+   "src": "0x880B84E9",
+   "va": "0x880C3D74",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "10/10",
+   "notas": [
+    "firma 24B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 7 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880C3D75",
+   "primera_instr": "push.w {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, lr}  |  push.w {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, lr}"
+  },
+  "sdk_Second2Tm": {
+   "src": "0x880C37C7",
+   "va": "0x88B9420A",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 23 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B9420B",
+   "primera_instr": "b.w #0x880c3976  |  b.w #0x88b943ba"
+  },
+  "sdk_SendSmsWithData": {
+   "src": "0x880B8EC1",
+   "va": "0x880C474C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "firma 26B unica, coincide hasta 128B",
+    "firma: unica",
+    "sitios probados: 3 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880C474D",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, lr}  |  push.w {r4, r5, r6, r7, r8, sb, lr}"
+  },
+  "sdk_ShowNewMsgPrompt": {
+   "src": "0x885C8995",
+   "va": "0x88077EDC",
+   "metodos": [
+    "firma_corta",
+    "llamadas"
+   ],
+   "votos": "2/2",
+   "notas": [
+    "firma debil (solo 24B y la funcion sigue), no vota: 0x88077EDC",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88077EDD",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}"
+  },
+  "sdk_StoreUpdateRect": {
+   "src": "0x88AD21CD",
+   "va": "0x882EC080",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "27/27",
+   "notas": [
+    "firma 24B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x882EC081",
+   "primera_instr": "push {r0, r1, r2, r4, r5, r6, r7, lr}  |  push {r0, r1, r2, r4, r5, r6, r7, lr}"
+  },
+  "sdk_TM_GetDate": {
+   "src": "0x8809E204",
+   "va": "0x880A1B2C",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x80E2DA2B -> 0x80E2DA2B",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_TM_GetTime": {
+   "src": "0x8809E1C4",
+   "va": "0x880A1B34",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x80E2DAAB -> 0x80E2DAAB",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_UpdateSmsIcon": {
+   "src": "0x885E9041",
+   "va": "0x885EF368",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "firma 24B unica, coincide hasta 130B",
+    "firma: unica",
+    "sitios probados: 20 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885EF369",
+   "primera_instr": "push {r0, lr}  |  push {r0, lr}"
+  },
+  "sdk_WriteMsgWithData_Stock": {
+   "src": "0x88B64DF7",
+   "va": "0x880C5726",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880C5727",
+   "primera_instr": "push.w {r0, r1, r2, r3, r4, r5, r6, r7, r8, lr}  |  push.w {r0, r1, r2, r3, r4, r5, r6, r7, r8, lr}"
+  },
+  "sdk_sprintf": {
+   "src": "0x8809E4AC",
+   "va": "0x880A1DAC",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x810E28F1 -> 0x810E28F1",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  },
+  "sdk_strlen": {
+   "src": "0x8809E494",
+   "va": "0x880A1D94",
+   "metodos": [
+    "llamadas",
+    "veneer"
+   ],
+   "votos": "26/26",
+   "notas": [
+    "kernel 0x810E291D -> 0x810E291D",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta"
+  }
+ },
+ "crudas": {
+  "0x8836F6D7": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x885B1826",
+   "metodos": [
+    "firma"
+   ],
+   "votos": "3/3",
+   "notas": [
+    "firma 48B unica, coincide hasta 256B",
+    "firma: unica",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885B1827",
+   "primera_instr": "bl #0x885fa242  |  bl #0x8836674e"
+  },
+  "0x8838B12D": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x8838A410",
+   "metodos": [
+    "firma"
+   ],
+   "votos": "3/3",
+   "notas": [
+    "firma 32B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8838A411",
+   "primera_instr": "movs r0, #0x24  |  movs r0, #0x24"
+  },
+  "0x8838B51C": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x8838A800",
+   "confianza": "alta",
+   "metodos": [
+    "cadena"
+   ],
+   "texto": "mmisms_messageboxwin.c",
+   "notas": [
+    "2 copias iguales de la cadena en destino, sirve cualquiera"
+   ]
+  },
+  "0x883E53A9": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679434",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 2 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88679435",
+   "primera_instr": "ldr r1, [pc, #0x24]  |  ldr r1, [pc, #0x24]"
+  },
+  "0x883E53B1": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x8867943C",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8867943D",
+   "primera_instr": "b.w #0x8836f6d2  |  b.w #0x885b1822"
+  },
+  "0x883E53B5": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679440",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 1 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88679441",
+   "primera_instr": "b.w #0x8806f8dc  |  b.w #0x88089038"
+  },
+  "0x883E53B9": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679444",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88679445",
+   "primera_instr": "b.w #0x88af7d1a  |  b.w #0x8832aef2"
+  },
+  "0x883E53BD": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679448",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88679449",
+   "primera_instr": "b.w #0x885e614a  |  b.w #0x88b58b1e"
+  },
+  "0x883E53C1": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x8867944C",
+   "metodos": [
+    "tabla"
+   ],
+   "votos": "2/2",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "media",
+   "va_llamada": "0x8867944D",
+   "primera_instr": "b.w #0x88b0a314  |  b.w #0x883380d8"
+  },
+  "0x883E53C5": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679450",
+   "metodos": [
+    "tabla"
+   ],
+   "votos": "2/2",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 1 punteros"
+   ],
+   "confianza": "media",
+   "va_llamada": "0x88679451",
+   "primera_instr": "b.w #0x88b0a30a  |  b.w #0x883380ce"
+  },
+  "0x883E53C9": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679454",
+   "metodos": [
+    "tabla",
+    "thunk"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88679455",
+   "primera_instr": "b.w #0x88b46950  |  b.w #0x88b62c30"
+  },
+  "0x883E53CD": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88679458",
+   "metodos": [
+    "tabla"
+   ],
+   "votos": "2/2",
+   "notas": [
+    "firma: sin coincidencia",
+    "firma: sin coincidencia",
+    "sitios probados: 0 llamadas, 0 punteros"
+   ],
+   "confianza": "media",
+   "va_llamada": "0x88679459",
+   "primera_instr": "b.w #0x88b0a302  |  b.w #0x883380c6"
+  },
+  "0x885B6B53": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x885C455E",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/5",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x885C455F",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "0x885C6EA9": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88386F94",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88386F95",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}  |  push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}"
+  },
+  "0x885C72D3": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x883873BE",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x883873BF",
+   "primera_instr": "push {r4, r5, lr}  |  push {r4, r5, lr}"
+  },
+  "0x88AF2CD3": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x8830AB42",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "25/25",
+   "notas": [
+    "firma 24B unica, coincide hasta 514B",
+    "firma: unica",
+    "sitios probados: 24 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x8830AB43",
+   "primera_instr": "push {r4, lr}  |  push {r4, lr}"
+  },
+  "0x88B40F37": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x880A3A76",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 26B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 1 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x880A3A77",
+   "primera_instr": "push.w {r4, r5, r6, r7, r8, lr}  |  push.w {r4, r5, r6, r7, r8, lr}"
+  },
+  "0x88B56769": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88B6FAF0",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "11/11",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 9 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B6FAF1",
+   "primera_instr": "push {r1, r2, r3, r4, r5, lr}  |  push {r1, r2, r3, r4, r5, lr}"
+  },
+  "0x88B5827D": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88B71604",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "5/5",
+   "notas": [
+    "firma 24B unica, coincide hasta 512B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B71605",
+   "primera_instr": "ldr r2, [pc, #0x228]  |  ldr r2, [pc, #0x228]"
+  },
+  "0x88B599E5": {
+   "en": [
+    "sms_v2_main.c"
+   ],
+   "va": "0x88B72D6C",
+   "metodos": [
+    "firma",
+    "llamadas"
+   ],
+   "votos": "4/4",
+   "notas": [
+    "firma 24B unica, coincide hasta 64B",
+    "firma: unica",
+    "sitios probados: 2 llamadas, 0 punteros"
+   ],
+   "confianza": "alta",
+   "va_llamada": "0x88B72D6D",
+   "primera_instr": "ldr r2, [pc, #0x80]  |  ldr r2, [pc, #0x80]"
+  }
+ },
+ "ram": {
+  "0x81ACE798": {
+   "en": [
+    "v2000_sdk.h"
+   ],
+   "va": "0x81ACBB84",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "literales probados: 24"
+   ],
+   "confianza": "alta"
+  },
+  "0x81AD05A0": {
+   "en": [
+    "v2000_sdk.h"
+   ],
+   "va": "0x81ACD98C",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "3/3",
+   "notas": [
+    "literales probados: 3"
+   ],
+   "confianza": "alta"
+  },
+  "0x81AD0890": {
+   "en": [
+    "sms_v2.h"
+   ],
+   "va": "0x81ACDC7C",
+   "confianza": "media",
+   "metodos": [
+    "base+offset"
+   ],
+   "notas": [
+    "0x81AD05A0 -> 0x81ACD98C (+0x2F0); supone que el struct no cambio de forma"
+   ]
+  },
+  "0x81AD0894": {
+   "en": [
+    "sms_v2.h"
+   ],
+   "va": "0x81ACDC80",
+   "confianza": "media",
+   "metodos": [
+    "base+offset"
+   ],
+   "notas": [
+    "0x81AD05A0 -> 0x81ACD98C (+0x2F4); supone que el struct no cambio de forma"
+   ]
+  },
+  "0x81ACE958": {
+   "va": "0x81ACBD44",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "literales probados: 24"
+   ],
+   "confianza": "alta"
+  },
+  "0x81ACE93C": {
+   "va": "0x81ACBD28",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "6/6",
+   "notas": [
+    "literales probados: 6"
+   ],
+   "confianza": "alta"
+  },
+  "0x81ACF958": {
+   "va": "0x81ACCD44",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "24/24",
+   "notas": [
+    "literales probados: 24"
+   ],
+   "confianza": "alta"
+  },
+  "0x81AD0958": {
+   "va": "0x81ACDD44",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "23/23",
+   "notas": [
+    "literales probados: 24"
+   ],
+   "confianza": "alta"
+  },
+  "0x81718D81": {
+   "va": "0x81715FFD",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "2/2",
+   "notas": [
+    "literales probados: 2"
+   ],
+   "confianza": "media"
+  },
+  "0x81718D70": {
+   "va": "0x81715FEC",
+   "metodos": [
+    "literal"
+   ],
+   "votos": "3/3",
+   "notas": [
+    "literales probados: 3"
+   ],
+   "confianza": "alta"
+  }
+ },
+ "hooks": {
+  "0x8801BD34": {
+   "que": "F1 GUI_ConvertSize -> hook",
+   "va": "0x88584078",
+   "confianza": "media",
+   "metodos": [
+    "contexto"
+   ],
+   "notas": [
+    "los bytes del sitio cambiaron en destino (posible parche de esa ROM); ubicado por el contexto"
+   ],
+   "bytes_src": "0146c820c82900d2",
+   "bytes_dst": "0146c820c82900d2"
+  },
+  "0x88052CF4": {
+   "que": "N4 LabelStyle bg -> Dark #12161C",
+   "va": "0x887FBD10",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "48f21041e0612185",
+   "bytes_dst": "48f21041e0612185"
+  },
+  "0x8806F18C": {
+   "que": "N3 ListStyle focus highlight -> Nokia Blue #0075F6",
+   "va": "0x885C4168",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "46f67e60a4f85800",
+   "bytes_dst": "46f67e60a4f85800"
+  },
+  "0x8806F1A4": {
+   "que": "N3 ListStyle divider hairline -> Dark slate #242930",
+   "va": "0x885C4180",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "48f21040a4f89000",
+   "bytes_dst": "48f21040a4f89000"
+  },
+  "0x8806F1CA": {
+   "que": "N3 ListStyle fallback bg -> Dark #12161C",
+   "va": "0x885C41A6",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "4ef67d70a4f8a000",
+   "bytes_dst": "4ef67d70a4f8a000"
+  },
+  "0x880B61E0": {
+   "que": "Delete SMS: NV17 folder nibble",
+   "va": "0x880BF0E8",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "07eb850000f58050",
+   "bytes_dst": "07eb850000f58050"
+  },
+  "0x880C0F66": {
+   "que": "WriteNewMsg -> V2 Compose",
+   "va": "0x8839D3CA",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "b1f25a9d002027f1",
+   "bytes_dst": "33f57ab9002051f2"
+  },
+  "0x882EE040": {
+   "que": "I3 # English only ASCII fields",
+   "va": "0x88AF7348",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "666a42f340034218",
+   "bytes_dst": "666a42f340034218"
+  },
+  "0x88302092": {
+   "que": "N5 EditStyle fallback bg -> Dark #12161C",
+   "confianza": "no encontrada",
+   "notas": [
+    "sin coincidencia"
+   ]
+  },
+  "0x8833E90A": {
+   "que": "B1 Default Spanish (1)",
+   "va": "0x880B27D6",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0120d2e738b5124c",
+   "bytes_dst": "0120d2e738b5124c"
+  },
+  "0x8833E912": {
+   "que": "B1 Default Spanish (2)",
+   "va": "0x880B27DE",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "012069461d3c0090",
+   "bytes_dst": "012069461d3c0090"
+  },
+  "0x8833EC62": {
+   "que": "V2 VoLTE ON default",
+   "va": "0x880B2B2E",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0024694645300094",
+   "bytes_dst": "0024694645300094"
+  },
+  "0x8833EEC0": {
+   "que": "I2 IsLanguageValid keep selection",
+   "va": "0x880B2D8C",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0846fff72ffb00b1",
+   "bytes_dst": "0846fff72ffb00b1"
+  },
+  "0x8833F540": {
+   "que": "V3 VoLTE ON post-reset",
+   "va": "0x880B3424",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0020fff785fb71a0",
+   "bytes_dst": "0020fff779fb6ea0"
+  },
+  "0x8833F76A": {
+   "que": "I2 Writing lang skip Auto offset",
+   "va": "0x880B364E",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "641ea4b230460122",
+   "bytes_dst": "641ea4b230460122"
+  },
+  "0x88340060": {
+   "que": "I2 Writing lang list[sel]",
+   "va": "0x880B3F48",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2046fff776fabdf8",
+   "bytes_dst": "2046fff774fabdf8"
+  },
+  "0x8836F6D2": {
+   "que": "EnterMainSms -> V2 Pre-Check",
+   "va": "0x885B1822",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "64B(-0/+64)"
+   ],
+   "bytes_src": "432010b58af2b4fd",
+   "bytes_dst": "432010b5b4f592ff"
+  },
+  "0x88378DE2": {
+   "que": "K8 Keylock envelope pad 8->30",
+   "va": "0x885B6D52",
+   "confianza": "media",
+   "metodos": [
+    "contexto"
+   ],
+   "notas": [
+    "los bytes del sitio cambiaron en destino (posible parche de esa ROM); ubicado por el contexto"
+   ],
+   "bytes_src": "0822bdf92e10401a",
+   "bytes_dst": "1c22bdf92e10401a"
+  },
+  "0x88388D08": {
+   "que": "EnterSmsMainMenu -> V2",
+   "va": "0x885CE1F0",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "e9f3edb72de9f041",
+   "bytes_dst": "02f7cbb32de9f041"
+  },
+  "0x88388FF0": {
+   "que": "WriteMsgWithData -> V2 Compose",
+   "va": "0x885CE4D8",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "38b5049c0094dbf3",
+   "bytes_dst": "38b5049c0094f7f6"
+  },
+  "0x8838B124": {
+   "que": "EnterMessageBox -> V2",
+   "va": "0x8838A408",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2de9f041fca10446",
+   "bytes_dst": "2de9f041fca10446"
+  },
+  "0x88390930": {
+   "que": "OpenShowMsg -> Thread V2",
+   "va": "0x88B85640",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "70b5774c05469b3c",
+   "bytes_dst": "70b5774c05469b3c"
+  },
+  "0x883909AC": {
+   "que": "OpenChatShowMsg -> Thread V2",
+   "va": "0x88B856BC",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "70b5584c05467a3c",
+   "bytes_dst": "70b5584c05467a3c"
+  },
+  "0x8839FCDE": {
+   "que": "MainMenu GetStaticItemData count 9->11",
+   "va": "0x88B99E7E",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0927002553460126",
+   "bytes_dst": "0927002553460126"
+  },
+  "0x8839FDD8": {
+   "que": "MainMenu GetStaticMenuList count 9->11",
+   "va": "0x88B99F78",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0925dff8648040f2",
+   "bytes_dst": "0925dff8648040f2"
+  },
+  "0x885944C8": {
+   "que": "B2 No startup sound",
+   "va": "0x8859EBBA",
+   "confianza": "media",
+   "metodos": [
+    "contexto"
+   ],
+   "notas": [
+    "los bytes del sitio cambiaron en destino (posible parche de esa ROM); ubicado por el contexto"
+   ],
+   "bytes_src": "51f0bef900289ed1",
+   "bytes_dst": "47f003f800289ed1"
+  },
+  "0x88594560": {
+   "que": "B3 No shutdown sound",
+   "va": "0x8859EC56",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "16f740f601258df8",
+   "bytes_dst": "53f071f801258df8"
+  },
+  "0x885C88E2": {
+   "que": "Alert 'Leer' -> Thread/List V2 (skip 0x88B3C686)",
+   "va": "0x88077E2A",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0120c2f51efc0220",
+   "bytes_dst": "012012f3ecfa0220"
+  },
+  "0x885C8B82": {
+   "que": "Incoming SMS -> Live refresh / prompt",
+   "va": "0x880780CA",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "34B(-0/+34)"
+   ],
+   "bytes_src": "fff707ffbde87040",
+   "bytes_dst": "fff707ffbde87040"
+  },
+  "0x885D1634": {
+   "que": "N1 PopMenu cid=3 keep white font",
+   "va": "0x880BCFB8",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "c043adf820000120",
+   "bytes_dst": "c043adf820000120"
+  },
+  "0x885D19BE": {
+   "que": "N2 PubWin all alerts use white font (0xffff)",
+   "va": "0x887F9402",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "24B(-0/+24)"
+   ],
+   "bytes_src": "06e00448801de2e7",
+   "bytes_dst": "06e00448801de2e7"
+  },
+  "0x885E7D20": {
+   "que": "Boot post-NV17 init",
+   "va": "0x885EE048",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "b6f690e348480595",
+   "bytes_dst": "b3f680e648480595"
+  },
+  "0x885E80A2": {
+   "que": "MMISMS Send CNF",
+   "va": "0x885EE3CA",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "66B(-0/+66)"
+   ],
+   "bytes_src": "58f148f7dee781e0",
+   "bytes_dst": "b5f654f3dee781e0"
+  },
+  "0x885E80B2": {
+   "que": "MMISMS MT Ind",
+   "va": "0x885EE3DA",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "66B(-0/+66)"
+   ],
+   "bytes_src": "def7f9fed6e78ba0",
+   "bytes_dst": "98f5dbfdd6e78ba0"
+  },
+  "0x885E80C0": {
+   "que": "MMISMS Status Rep",
+   "va": "0x885EE3E8",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "dff707f9cfe706e0",
+   "bytes_dst": "98f5e9ffcfe706e0"
+  },
+  "0x885E8F2C": {
+   "que": "NV17 set folder",
+   "va": "0x885EF254",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "914a02eb800000f5",
+   "bytes_dst": "914a02eb800000f5"
+  },
+  "0x88AAE3A6": {
+   "que": "GetMaxSmsNumCB 1500",
+   "va": "0x882DB572",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "c249c82310b5491c",
+   "bytes_dst": "c249c82310b5491c"
+  },
+  "0x88AAE3F8": {
+   "que": "NV8 get bit",
+   "va": "0x882DB5C4",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "34B(-0/+34)"
+   ],
+   "bytes_src": "30b5b3b00446c821",
+   "bytes_dst": "30b5b3b00446c821"
+  },
+  "0x88AAE422": {
+   "que": "NV8 set bit",
+   "va": "0x882DB5EE",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "70b5b2b00c46c821",
+   "bytes_dst": "70b5b2b00c46c821"
+  },
+  "0x88AAE470": {
+   "que": "NV17 write sanitize",
+   "va": "0x882DB63C",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "20b1014699480930",
+   "bytes_dst": "20b1014699480930"
+  },
+  "0x88AEC004": {
+   "que": "Kosher Idle D-Pad Right FM(7)->Messages(3)",
+   "va": "0x8859F7C0",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "0721c16008214160",
+   "bytes_dst": "0721c16008214160"
+  },
+  "0x88B31AD2": {
+   "que": "T3 TitleHeight portrait 45->28",
+   "va": "0x88B49E1A",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "34B(-0/+34)"
+   ],
+   "bytes_src": "2d201cbd1fb50446",
+   "bytes_dst": "2d201cbd1fb50446"
+  },
+  "0x88B31B66": {
+   "que": "T3 ClientRectBoth title 45->28",
+   "va": "0x88B49EAE",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2d20adf80a00adf8",
+   "bytes_dst": "2d20adf80a00adf8"
+  },
+  "0x88B31C9C": {
+   "que": "T3 TitleRectBoth L 44->27",
+   "va": "0x88B49FE4",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2c30adf80e000ee0",
+   "bytes_dst": "2c30adf80e000ee0"
+  },
+  "0x88B31CB6": {
+   "que": "T3 TitleRectBoth P 44->27",
+   "va": "0x88B49FFE",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2c31adf80e101f30",
+   "bytes_dst": "2c31adf80e101f30"
+  },
+  "0x88B31CF2": {
+   "que": "T3 ClientRectEx2 title 45->28",
+   "va": "0x88B4A03A",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "2d20adf80a00adf8",
+   "bytes_dst": "2d20adf80a00adf8"
+  },
+  "0x88B3D910": {
+   "que": "NV8 lock list 1500 fix",
+   "va": "0x880ADA5C",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "f0b5b3b00e460025",
+   "bytes_dst": "f0b5b3b00e460025"
+  },
+  "0x88B3E6F4": {
+   "que": "Inline NV17 set nibble",
+   "va": "0x880AE840",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "02eb800000f58050",
+   "bytes_dst": "02eb800000f58050"
+  },
+  "0x88B4FB44": {
+   "que": "T3 TitleStyle font 38->30",
+   "va": "0x885CA11C",
+   "confianza": "media",
+   "metodos": [
+    "contexto"
+   ],
+   "notas": [
+    "los bytes del sitio cambiaron en destino (posible parche de esa ROM); ubicado por el contexto"
+   ],
+   "bytes_src": "2620a0600020bbf6",
+   "bytes_dst": "2120a06000207ff1"
+  },
+  "0x88B5B93E": {
+   "que": "BootRead1 RTC+nibble",
+   "va": "0x885D05CE",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "234800eb870000f5",
+   "bytes_dst": "234800eb870000f5"
+  },
+  "0x88B5BD32": {
+   "que": "BootRead2 RTC+nibble",
+   "va": "0x885D09C2",
+   "confianza": "alta",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "34B(-0/+34)"
+   ],
+   "bytes_src": "334800eb860000f5",
+   "bytes_dst": "334800eb860000f5"
+  },
+  "0x88B72A1E": {
+   "que": "K6 WriteMsg -> New SMS",
+   "va": "0x880D06C2",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "444800213838b4f7",
+   "bytes_dst": "44480021383893f2"
+  },
+  "0x88BC744A": {
+   "que": "N1 MainMenu softkey cid=3 keep white font",
+   "va": "0x88676132",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "c043adf87000b7f5",
+   "bytes_dst": "c043adf87000b9f5"
+  },
+  "0x88BC90A6": {
+   "que": "v2000_hook_mainmenu_get_item",
+   "va": "0x88677D8E",
+   "confianza": "media",
+   "metodos": [
+    "firma"
+   ],
+   "notas": [
+    "32B(-0/+32)"
+   ],
+   "bytes_src": "d6f70fde1cbd70b5",
+   "bytes_dst": "22f16bf01cbd70b5"
+  }
+ },
+ "sueltas": {},
+ "validacion": {
+  "SCI_ALLOCA": {
+   "src": "0x8809e1fc",
+   "conocida": "0x880a1b14",
+   "obtenida": "0x880A1B14",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SCI_ALLOC": {
+   "src": "0x8809e42c",
+   "conocida": "0x880a1d3c",
+   "obtenida": "0x880A1D3C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SCI_FREE": {
+   "src": "0x8809e444",
+   "conocida": "0x880a1d4c",
+   "obtenida": "0x880A1D4C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SCI_MEMCPY": {
+   "src": "0x8809e48c",
+   "conocida": "0x880a1d8c",
+   "obtenida": "0x880A1D8C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SCI_MEMCLR": {
+   "src": "0x8809e45c",
+   "conocida": "0x880a1d84",
+   "obtenida": "0x880A1D84",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SCI_TraceLow": {
+   "src": "0x8809e464",
+   "conocida": "0x880a1d5c",
+   "obtenida": "0x880A1D5C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "EFS_NvitemRead": {
+   "src": "0x8809e1b4",
+   "conocida": "0x880a1abc",
+   "obtenida": "0x880A1ABC",
+   "confianza": "alta",
+   "ok": true
+  },
+  "EFS_NvitemWrite": {
+   "src": "0x8809de04",
+   "conocida": "0x880a1ac4",
+   "obtenida": "0x880A1AC4",
+   "confianza": "alta",
+   "ok": true
+  },
+  "TM_GetSysDate": {
+   "src": "0x8809e204",
+   "conocida": "0x880a1b2c",
+   "obtenida": "0x880A1B2C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "TM_GetSysTime": {
+   "src": "0x8809e1c4",
+   "conocida": "0x880a1b34",
+   "obtenida": "0x880A1B34",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_CreateWin": {
+   "src": "0x88b2745c",
+   "conocida": "0x88364010",
+   "obtenida": "0x88364010",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_CloseWin": {
+   "src": "0x885fa242",
+   "conocida": "0x8836674e",
+   "obtenida": "0x8836674E",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_IsOpenWin": {
+   "src": "0x88b280e6",
+   "conocida": "0x88364c9a",
+   "obtenida": "0x88364C9A",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_IsFocusWin": {
+   "src": "0x88b28682",
+   "conocida": "0x88365236",
+   "obtenida": "0x88365236",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_GetFocusWinHandle": {
+   "src": "0x88b28654",
+   "conocida": "0x88365208",
+   "obtenida": "0x88365208",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_GetWinAddDataPtr": {
+   "src": "0x88b28724",
+   "conocida": "0x883652d8",
+   "obtenida": "0x883652D8",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_SetAtvCtrl": {
+   "src": "0x8835c12c",
+   "conocida": "0x880b9ebc",
+   "obtenida": "0x880B9EBC",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_GetCtrlHandleByWin": {
+   "src": "0x8835bec0",
+   "conocida": "0x880b9c50",
+   "obtenida": "0x880B9C50",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_SendMsg": {
+   "src": "0x8835a552",
+   "conocida": "0x8835b432",
+   "obtenida": "0x8835B432",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMK_StopTimer": {
+   "src": "0x88b29c9a",
+   "conocida": "0x88b4adf2",
+   "obtenida": "0x88B4ADF2",
+   "confianza": "alta",
+   "ok": true
+  },
+  "GUISTR_DrawTextToLCDInRect": {
+   "src": "0x885eb3da",
+   "conocida": "0x880b6e96",
+   "obtenida": "0x880B6E96",
+   "confianza": "alta",
+   "ok": true
+  },
+  "GUISTR_GetStringWidth": {
+   "src": "0x885e9a80",
+   "conocida": "0x880b553c",
+   "obtenida": "0x880B553C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "GUI_GetStringWidth": {
+   "src": "0x8801bda6",
+   "conocida": "0x88584108",
+   "obtenida": "0x88584108",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMITHEME_StoreUpdateRect": {
+   "src": "0x88ad21cc",
+   "conocida": "0x882ec080",
+   "obtenida": "0x882EC080",
+   "confianza": "alta",
+   "ok": true
+  },
+  "CTRLBASEEDIT_GetString": {
+   "src": "0x880aa19e",
+   "conocida": "0x885d1e32",
+   "obtenida": "0x885D1E32",
+   "confianza": "alta",
+   "ok": true
+  },
+  "CTRLBASEEDIT_SetString": {
+   "src": "0x880aa1da",
+   "conocida": "0x885d1e6e",
+   "obtenida": "0x885D1E6E",
+   "confianza": "alta",
+   "ok": true
+  },
+  "CTRLBASEEDIT_ClearAllStr": {
+   "src": "0x880aa2cc",
+   "conocida": "0x885d1f60",
+   "obtenida": "0x885D1F60",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMINV_Read": {
+   "src": "0x885fac34",
+   "conocida": "0x88b50d98",
+   "obtenida": "0x88B50D98",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMINV_Write": {
+   "src": "0x885fad18",
+   "conocida": "0x88b50e7c",
+   "obtenida": "0x88B50E7C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMIRES_GetText": {
+   "src": "0x885fab84",
+   "conocida": "0x88b50ce8",
+   "obtenida": "0x88B50CE8",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMI_IsTFCardExist": {
+   "src": "0x88b366ee",
+   "conocida": "0x88b5af3a",
+   "obtenida": "0x88B5AF3A",
+   "confianza": "alta",
+   "ok": true
+  },
+  "GUILCD_GetInfo": {
+   "src": "0x880ad228",
+   "conocida": "0x88b4bd2c",
+   "obtenida": "0x88B4BD2C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "MMIPUB_OpenAlertWin": {
+   "src": "0x88b33a3c",
+   "conocida": "0x88b47c5c",
+   "obtenida": "0x88B47C5C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_CreateFileInternal": {
+   "src": "0x88351c12",
+   "conocida": "0x885d4402",
+   "obtenida": "0x885D4402",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_CreateDirectory": {
+   "src": "0x88351dc4",
+   "conocida": "0x885d45b4",
+   "obtenida": "0x885D45B4",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_DeleteFileInternal": {
+   "src": "0x88351ea6",
+   "conocida": "0x885d4696",
+   "obtenida": "0x885D4696",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_CloseFile": {
+   "src": "0x8835262c",
+   "conocida": "0x885d4e1c",
+   "obtenida": "0x885D4E1C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_ReadFileInternal": {
+   "src": "0x8835265e",
+   "conocida": "0x885d4e4e",
+   "obtenida": "0x885D4E4E",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_WriteFileInternal": {
+   "src": "0x883526b6",
+   "conocida": "0x885d4ea6",
+   "obtenida": "0x885D4EA6",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_GetFileSizeInternal": {
+   "src": "0x88352816",
+   "conocida": "0x885d5006",
+   "obtenida": "0x885D5006",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SFS_FindClose": {
+   "src": "0x88352b8e",
+   "conocida": "0x885d537e",
+   "obtenida": "0x885D537E",
+   "confianza": "alta",
+   "ok": true
+  },
+  "OrderList_pool_insn": {
+   "src": "0x88b3c56c",
+   "conocida": "0x880ac6b8",
+   "obtenida": "0x880AC6B8",
+   "confianza": "media",
+   "ok": true
+  },
+  "MMISMS_CreateOrderList": {
+   "src": "0x88b3c52e",
+   "conocida": "0x880ac67a",
+   "obtenida": "0x880AC67A",
+   "confianza": "alta",
+   "ok": true
+  },
+  "ReadNvSms": {
+   "src": "0x88aae34a",
+   "conocida": "0x882db516",
+   "obtenida": "0x882DB516",
+   "confianza": "alta",
+   "ok": true
+  },
+  "WriteNvSms": {
+   "src": "0x88aae384",
+   "conocida": "0x882db550",
+   "obtenida": "0x882DB550",
+   "confianza": "alta",
+   "ok": true
+  },
+  "GetMaxNvSms": {
+   "src": "0x88aae3a6",
+   "conocida": "0x882db572",
+   "obtenida": "0x882DB572",
+   "confianza": "alta",
+   "ok": true
+  },
+  "DelAllNvSms": {
+   "src": "0x88aae3bc",
+   "conocida": "0x882db588",
+   "obtenida": "0x882DB588",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV8_Get": {
+   "src": "0x88aae3f8",
+   "conocida": "0x882db5c4",
+   "obtenida": "0x882DB5C4",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV8_Set": {
+   "src": "0x88aae422",
+   "conocida": "0x882db5ee",
+   "obtenida": "0x882DB5EE",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV17_Write": {
+   "src": "0x88aae470",
+   "conocida": "0x882db63c",
+   "obtenida": "0x882DB63C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV8_LockList": {
+   "src": "0x88b3d910",
+   "conocida": "0x880ada5c",
+   "obtenida": "0x880ADA5C",
+   "confianza": "alta",
+   "ok": true
+  },
+  "SetNvFolderType": {
+   "src": "0x885e8f2c",
+   "conocida": "0x885ef254",
+   "obtenida": "0x885EF254",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV17_delete_site": {
+   "src": "0x880b61e0",
+   "conocida": "0x880bf0e8",
+   "obtenida": "0x880BF0E8",
+   "confianza": "alta",
+   "ok": true
+  },
+  "BootRead1_site": {
+   "src": "0x88b5b93e",
+   "conocida": "0x885d05ce",
+   "obtenida": "0x885D05CE",
+   "confianza": "alta",
+   "ok": true
+  },
+  "BootRead2_site": {
+   "src": "0x88b5bd32",
+   "conocida": "0x885d09c2",
+   "obtenida": "0x885D09C2",
+   "confianza": "alta",
+   "ok": true
+  },
+  "g_mmisms_order": {
+   "src": "0x81ACE798",
+   "conocida": "0x81ACBB84",
+   "obtenida": "0x81ACBB84",
+   "confianza": "alta",
+   "ok": true
+  },
+  "NV17_RAM": {
+   "src": "0x81AD05A0",
+   "conocida": "0x81ACD98C",
+   "obtenida": "0x81ACD98C",
+   "confianza": "alta",
+   "ok": true
+  }
+ }
+}

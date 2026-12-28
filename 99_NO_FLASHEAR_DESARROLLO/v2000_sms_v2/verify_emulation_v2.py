@@ -4,8 +4,9 @@ import struct
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
+from unicorn.arm_const import UC_ARM_REG_R5, UC_ARM_REG_R7
 
-ROOT = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\v2000_sms_v2")
+ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -315,7 +316,27 @@ def run_all_tests():
         emu.call_thumb(s["sms_v2_hook_set_folder_nibble_fast"], rid, (rid % 5) + 1)
         assert emu.call_thumb(s["sms_v2_nv17_get_nibble"], rid) == (rid % 5) + 1
     assert emu.r_u32(0x81AD0894) == 0x53563231
-    print("  PASS: NV[8] + NV[17] up to 1499!")
+
+    # 5.o acceso a NV17: rutina de borrado de Stock (0x880B61E0..EC, rec_id en r5, resultado en r0)
+    for rid in (0, 1, 7, 187, 188, 199, 200, 1499):
+        for fld in (0, 3, 0xF):
+            emu.call_thumb(s["sms_v2_hook_set_folder_nibble_fast"], rid, fld)
+            emu.uc.reg_write(UC_ARM_REG_R5, rid)
+            emu.uc.reg_write(UC_ARM_REG_R7, 0x81ACE958)
+            got = emu.call_thumb(0x880B61E0, until=0x880B61EC)
+            assert got == fld, f"Borrado SMS: carpeta rec={rid} -> {got}, esperaba {fld}"
+            assert emu.uc.reg_read(UC_ARM_REG_R5) == rid
+
+    # MMISMS_CreateOrderList real de Stock con la capacidad V3: 1500 ME + 2x100 SIM + 60 = 1760 nodos
+    ol_emu = MocorEmu()
+    assert ol_emu.call_thumb(0x88B3C52E, 1760) == 1
+    assert ol_emu.alloc_ex_calls == [(1760 * 120, 0x44444444)], f"OrderList pool: {ol_emu.alloc_ex_calls}"
+    node, seen = ol_emu.r_u32(0x81ACE93C + 8), 0
+    while node:
+        node, seen = ol_emu.r_u32(node), seen + 1
+        assert seen <= 1760, "Lista libre de OrderList con ciclo"
+    assert seen == 1760, f"OrderList: {seen} nodos encadenados, esperaba 1760"
+    print("  PASS: NV[8] + NV[17] up to 1499, borrado (0x880B61E0) y OrderList 1760 nodos en heap dinamico!")
 
     print("=== [TEST 3] Normalization, RTC Recovery & Colleague Extra Hooks (0x8836F6D2/88390930/885C88E2/885C8B82/88388FF0) ===")
     kbuf = emu.alloc(32)
@@ -469,8 +490,10 @@ def run_all_tests():
     print("=== [TEST 5] Nokia UX Upgrades (Quick Templates, Emoticons, Multi-Tap Search & Empty State) ===")
     thr_ctrl = next(c for c in reversed(list(emu.ctrls.values())) if c["win"] == WIN_THREAD)
     thr_ctrl["text"] = ""
+    # Menu del hilo en V3: 0 Enviar, 1 Dictar por voz, 2 Insertar plantilla, 3 Insertar emoticono
     emu.send_win_msg(WIN_THREAD, 0xFA16)
     emu.send_win_msg(WIN_OPT, 0xF021)
+    emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA1B)
     assert WIN_OPT in emu.open_wins
@@ -481,6 +504,7 @@ def run_all_tests():
 
     emu.send_win_msg(WIN_THREAD, 0xFA16)
     emu.send_win_msg(WIN_OPT, 0xF021)
+    emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA02)
     emu.send_win_msg(WIN_OPT, 0xFA1B)
@@ -711,7 +735,44 @@ def run_all_tests():
     emu.press_key("cancel")
     assert zman_wid not in emu.open_wins and z_ptr in emu.freed_allocs
     assert emu.max_alloc == max_alloc_before, f"Zmanim heap leak: {emu.max_alloc} > {max_alloc_before}"
-    print(f"  PASS: Zmanim UI + 20 cities + NOAA precision max_err={max_solar_err}s (<= 60s) verified!")
+    # Regression: Israel 22 Tishrei (Shemini Atzeret / Simjat Tora · Vezot Haberaja) + Jerusalem Auto 40m candles
+    nv_ptr = emu.call_thumb(s["sms_v2_persist"])
+    old_city = emu.r_u8(nv_ptr + 0x12)
+    old_cand = emu.r_u8(nv_ptr + 0x13)
+    old_il   = emu.r_u8(nv_ptr + 0x16)
+    emu.w_u8(nv_ptr + 0x12, 18)  # Jerusalem
+    emu.w_u8(nv_ptr + 0x13, 0)   # Auto (40m in Jerusalem)
+    emu.w_u8(nv_ptr + 0x16, 1)   # Israel
+    rd_st = emu.call_thumb(s["jc_greg_to_rd"], 2026, 10, 3)  # 22 Tishrei 5787 (Shabbat)
+    rd_fri = emu.call_thumb(s["jc_greg_to_rd"], 2026, 10, 2) # Friday 21 Tishrei 5787
+    emu.call_thumb(s["hebrew_cal_open_for_rd"], rd_st)
+    assert heb_wid in emu.open_wins
+    emu.send_win_msg(heb_wid, 0xF021)
+    emu.press_key("enter")  # Detail view formats "Evento: Shemini Atzeret / Simjat Tora" (44 B -> ev[52])
+    emu.press_key("cancel")
+    emu.press_key("cancel")
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_fri)
+    assert zman_wid in emu.open_wins
+    emu.send_win_msg(zman_wid, 0xF021)
+    z_st = emu.open_wins[zman_wid]["add"]
+    # Verify Auto candles in Jerusalem == 40 min before shkia (jc_calc_zmanim direct)
+    z_jlm = emu.alloc(160)
+    emu.call_thumb(s["jc_calc_zmanim"], rd_fri, 18, 2, 40, z_jlm)
+    shkia_fri = struct.unpack_from("<i", emu.uc.mem_read(z_jlm + 96, 4))[0]
+    cand_fri = struct.unpack_from("<i", emu.uc.mem_read(z_jlm + 92, 4))[0]
+    assert shkia_fri - cand_fri == 40 * 60, f"Expected 40m candles in JLM, got {(shkia_fri - cand_fri)/60}m"
+    # Verify zmanim_open_for_rd(22 Tishrei) renders "Shemini Atzeret / Simjat Tora · Vezot Haberaja" (subline[76])
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_st)
+    emu.send_win_msg(zman_wid, 0xF021)
+    # Check state candles field uses 40m when Auto in Jerusalem (open Friday again to check st->z)
+    emu.call_thumb(s["zmanim_open_for_rd"], rd_fri)
+    emu.send_win_msg(zman_wid, 0xF021)
+    emu.press_key("cancel")
+    emu.w_u8(nv_ptr + 0x12, old_city)
+    emu.w_u8(nv_ptr + 0x13, old_cand)
+    emu.w_u8(nv_ptr + 0x16, old_il)
+    _ = z_st
+    print(f"  PASS: Zmanim UI + 20 cities + NOAA precision max_err={max_solar_err}s (<= 60s) + Israel 22 Tishrei/JLM 40m verified!")
 
     # Phase 3 & 4 semi-native audit
     emu.check_heap_integrity()

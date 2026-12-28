@@ -1,0 +1,7 @@
+# Llaves y datos de cada instalacion: nunca al repositorio
+config.toml
+.env*
+telefonos.json
+gasto.json
+modelos/
+venv/

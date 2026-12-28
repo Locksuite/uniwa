@@ -12,7 +12,7 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 CATALOG_PATH = SKILL_DIR / "references" / "mocor_abi_catalog.json"
-STOCK_USER_IMG = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b\EXEC_USER_IMAGE.bin")
+STOCK_USER_IMG = Path(__file__).resolve().parents[4] / "99_NO_FLASHEAR_DESARROLLO" / "scratch" / "fw_b28b" / "EXEC_USER_IMAGE.bin"
 USER_BASE = 0x88000000
 
 

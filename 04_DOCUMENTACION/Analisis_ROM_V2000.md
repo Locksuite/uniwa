@@ -1,5 +1,7 @@
 # Análisis de la ROM del Uniwa V2000 (UMS9117 / MOCOR)
 
+> **Documento histórico**, del 20/11/2026, anterior a la V2. Lo vigente es la ROM V3: `ARCHIVO_MAESTRO_V2000.md`, sección 26.
+
 Fecha del análisis: 2026-11-20 · Objetivo: entender cómo funciona la ROM para crear una versión mejorada
 (conversaciones en hilo, más lugar para mensajes, calendario hebreo y más).
 
@@ -302,8 +304,11 @@ con el número y `(1)`. Si no aparece, hay un fallo real y necesito saber qué d
 ### 6.3 Sobre V09
 
 La V09 incluye zmanim y calendario (strings como "Midday (chatzot)", "Shemini Atzeret/Simchat Torah") en módulos
-propios (`holosys_sprd.c`, `holoutil_sprd.c`, `aspeed.c`). **No hay forma de portarlo ni conviene copiarlo**:
+propios. **No hay forma de portarlo ni conviene copiarlo**:
 es trabajo de terceros y además es otra compilación (ver 7.4).
+
+> **Corrección (25/12/2026).** `holosys_sprd.c` y `holoutil_sprd.c` **no son de zmanim**: ya vienen en el Stock V09, que
+> no tiene zmanim, y arman un pedido a internet con el identificador de la SIM. Ver la sección 26.1 del Archivo Maestro.
 
 ---
 

@@ -19,7 +19,7 @@ import nokia_theme_res
 THEME_JSON_PATH = ROOT_DIR / "theme_nokia.json"
 OUT_DIR = ROOT_DIR / "out"
 OUT_MMI_RES = OUT_DIR / "mmi_res_240X320.bin"
-STOCK_MMI_RES = Path(r"C:\V2000\99_NO_FLASHEAR_DESARROLLO\scratch\fw_b28b\mmi_res_240X320.bin")
+STOCK_MMI_RES = Path(__file__).resolve().parents[1] / "scratch" / "fw_b28b" / "mmi_res_240X320.bin"
 SHEET_PATH = OUT_DIR / "preview_theme_sheet.png"
 
 
@@ -320,6 +320,8 @@ def _load_fonts() -> dict[int, ImageFont.ImageFont]:
     font_path = r"C:\Windows\Fonts\segoeui.ttf"
     if not os.path.exists(font_path):
         font_path = r"C:\Windows\Fonts\arial.ttf"
+    if not os.path.exists(font_path):
+        font_path = "DejaVuSans.ttf"
     for sz in (9, 10, 11, 12, 13, 14, 15, 18):
         try:
             cache[sz] = ImageFont.truetype(font_path, sz)
