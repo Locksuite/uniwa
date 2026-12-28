@@ -38,6 +38,45 @@
       "include_dir": "apps/zmanim",
       "entry_symbol": "zmanim_open",
       "enabled": true
+    },
+    {
+      "name": "epub_reader",
+      "title": "Lector",
+      "win_id": "0x003E0130",
+      "win_name": "WIN_EPUB_READER_MAIN",
+      "header": "apps/epub_reader/epub_reader.h",
+      "sources": [
+        "apps/epub_reader/epub_util.c",
+        "apps/epub_reader/epub_inflate.c",
+        "apps/epub_reader/epub_img_dec.c",
+        "apps/epub_reader/epub.c",
+        "apps/epub_reader/epub_pdf.c",
+        "apps/epub_reader/epub_doc_formats.c",
+        "apps/epub_reader/epub_ui.c"
+      ],
+      "include_dir": "apps/epub_reader",
+      "entry_symbol": "epub_reader_open",
+      "enabled": true
+    },
+    {
+      "name": "games",
+      "title": "Juegos",
+      "win_id": "0x003E0140",
+      "win_name": "WIN_GAMES_MAIN",
+      "header": "apps/games/games_app.h",
+      "sources": [
+        "apps/games/games_hub.c",
+        "apps/games/games_ui.c",
+        "apps/games/games_action.c",
+        "apps/games/games_board.c",
+        "apps/games/games_chess.c",
+        "apps/games/games_puzzle.c",
+        "apps/games/games_soko.c",
+        "apps/games/games_mcumax.c"
+      ],
+      "include_dir": "apps/games",
+      "entry_symbol": "games_open",
+      "enabled": true
     }
   ]
 }

@@ -24,9 +24,9 @@ Escrito el 25/12/2026. Los detalles técnicos están en la sección 26 del Archi
 
 | Archivo | Tamaño | SHA-256 |
 |---|---|---|
-| `V2000_ROM_V3.pac` | 45.835.986 B | `c9e823cdb2f1a6b52f19d772dce58f555c24b94eaf3872e1aff96db77fc1fcbe` |
+| `V2000_ROM_V3.pac` | 46.028.786 B | `6a627b344d8f2bcb956c6f3a3328c87135b95a730abc2187a5ea346592ce0bed` |
 
-(`wCRC1 = 0x6c60`, `wCRC2 = 0x4f21`. Para el dictado, además del VPS Python por TCP `7411`, ahora soporta **Cloudflare Worker** sin VPS en `dictado.locksuite.download:8080` por WebSocket sobre HTTP con el mismo cifrado ChaCha20-Poly1305: ver `99_NO_FLASHEAR_DESARROLLO/dictado/cloudflare_worker/README.md`.)
+(`wCRC1 = 0x6cf6`, `wCRC2 = 0x4035`. Para el dictado, además del VPS Python por TCP `7411`, ahora soporta **Cloudflare Worker** sin VPS en `dictado.locksuite.download:8080` por WebSocket sobre HTTP con el mismo cifrado ChaCha20-Poly1305: ver `99_NO_FLASHEAR_DESARROLLO/dictado/cloudflare_worker/README.md`.)
 
 Las ROM viejas `CT16S_V2000_B28B_FOX_S30_HEB_ZMANIM.pac` y `..._SMS_V2.pac` **no** son esta: se reiniciaban.
 
@@ -70,6 +70,12 @@ Pasar los 200 mensajes, que es el límite viejo, y después acercarse a 1.500. M
 **Bien si:** el texto llega o avisa por qué no, y nunca se reinicia.
 **Riesgo:** es la parte más nueva. Si algo falla, el resto de la ROM funciona igual con el dictado sin activar.
 
+### 4b. Lector, Juegos y Captura de pantalla (15 minutos)
+1. **Lector** (menú principal `0x53`, ícono libro): abrir un `.txt` y un `.epub` desde `E:\Books\` (y un `.pdf`/`.docx` si tenés), probar fuente con `*`/`#` y marcador con `0`. Salir y verificar que la pantalla vuelve a apagarse normalmente (backlight).
+2. **Juegos** (menú principal `0x54`, ícono gamepad): abrir Snake, 2048 y Ajedrez (`mcu-max`), jugar unas movidas, pausar/salir y confirmar que los récords se guardan en `E:\Games\` o `D:\Games\` y que no se cuelga.
+3. **Captura de pantalla global**: desde cualquier pantalla (menú, Mensajes, Lector, Juegos), mantener pulsada la tecla **Verde** (~1 s). Debe aparecer el aviso abajo (`Captura: E:shot_0001.bmp`, o `D:` si no hay microSD) y guardarse un BMP 24-bit de `240×320` (`230.454 B`) en `E:\Screenshots\`. Verificar que una llamada corta con Verde sigue funcionando normal.
+4. **Telemetría `sales.c` desactivada (`S1`)**: en los primeros minutos con datos activos no debería dispararse tráfico hacia `sales_statistics.52wre.com`.
+
 ### 5. Precisión (1 hora)
 Grabar 20 o 30 mensajes tuyos y correr `evaluar` en el servidor (está en `dictado/LEEME.md`). Dice cuántas palabras de cada 100 salen mal con cada motor. Se deja primero al mejor y se cargan los nombres propios que usás.
 
@@ -85,6 +91,10 @@ Usarla como teléfono principal, con el Stock V05 a mano. Mirar batería, reinic
 | Micrófono | La grabación con el programa de audio original, en un emulador | Cómo suena, si alcanza el volumen |
 | 4G | El pedido de datos original, cortes, cambio de SIM, servidor caído | La señal, el APN de tu SIM, la batería |
 | Dictado | Que el texto llegue siempre, con motores de prueba | Precisión con tu voz |
+| `sales.c` (`S1`) | Callbacks `0x88AA9AD6` y `0x88AA9A98` verificados devolviendo `0` sin NV/timer/HTTP | Ausencia de tráfico real |
+| Lector (`0x53`) | TXT + EPUB comprimido + hebreo con nikud en emulador, 0 leaks, backlight restaurado | Rendimiento en PDF escaneados/grandes en microSD |
+| Juegos (`0x54`) | Snake + 2048 + Ajedrez (`mcu-max`), récord `.dat` en VFS, 0 leaks, backlight restaurado | Fluidez real en teclado y pantalla |
+| Captura (`0xFC05`) | BMP `230.454 B` pixel-exacto (`shot_0001.bmp`, `shot_0002.bmp`) + passthrough de otras teclas | Escritura en microSD física y duración de pulsación larga |
 
 ## Riesgos que quedan
 
@@ -94,5 +104,5 @@ Usarla como teléfono principal, con el Stock V05 a mano. Mirar batería, reinic
 4. **Volver a V05 después de usar la V3:** el Stock muestra solo los primeros 200 lugares de mensajes, y algunos pueden aparecer bloqueados o en otra carpeta. Los demás no se borran, pero no se ven.
 5. **Mensajes muy largos:** se mandan de a 319 letras. Lo que sobra de un dictado queda esperando y se carga después de mandar lo anterior.
 6. **La SIM que se usa.** El dictado empieza por la SIM que tuvo datos la última vez (la primera vez, la SIM 1). Si falla tres veces seguidas, o no contesta en 40 segundos, prueba con la otra. Puede gastar datos de esa línea.
-7. **Lo que la V3 no tiene** y el Stock sí: radio FM, juegos, navegador, MMS y 29 idiomas. Además corrige los APN argentinos.
-8. **Aviso de venta de fábrica.** El Stock V05 trae un programa que, una sola vez, manda por datos móviles el identificador de la SIM y la antena a un servidor de estadísticas de venta. V09 también lo trae. No lo tocamos: anularlo es un cambio chico, pero hay que probarlo en un teléfono.
+7. **Lo que la V3 no tiene** y el Stock sí: radio FM, navegador, MMS y 29 idiomas. Además corrige los APN argentinos, suma Lector universal, 15 juegos nativos y captura de pantalla global.
+8. **Aviso de venta de fábrica (`sales.c`).** Anulado en V05 con el parche `S1` (`0x88AA9AD6` y `0x88AA9A98` -> `RET0`, conservando el init del módulo `0x88AA9B28`). Falta confirmarlo en hardware.

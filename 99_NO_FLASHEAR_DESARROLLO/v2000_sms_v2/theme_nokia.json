@@ -140,6 +140,8 @@
       "BT": { "top": "#2563EB", "bottom": "#1D4ED8" },
       "HEBCAL": { "top": "#3B5BDB", "bottom": "#2B44B8" },
       "ZMANIM": { "top": "#0D9488", "bottom": "#0F766E" },
+      "READER": { "top": "#F97316", "bottom": "#EA580C" },
+      "GAMES": { "top": "#10B981", "bottom": "#059669" },
       "DEFAULT": { "top": "#3B82F6", "bottom": "#2563EB" }
     },
     "slots_60": {
@@ -156,7 +158,9 @@
       "194": "CAM",
       "203": "PIC",
       "189": "HEBCAL",
-      "196": "ZMANIM"
+      "196": "ZMANIM",
+      "205": "READER",
+      "206": "GAMES"
     },
     "slots_48": {
       "190": "DEFAULT",
@@ -168,8 +172,6 @@
       "201": "TOOLS",
       "202": "TOOLS",
       "204": "AUDIO",
-      "205": "SET",
-      "206": "TOOLS",
       "207": "PLAYER",
       "209": "PIC",
       "210": "PLAYER",

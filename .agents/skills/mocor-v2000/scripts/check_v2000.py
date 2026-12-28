@@ -259,7 +259,7 @@ def main() -> int:
                     errors.append(f"{path.name}:{lineno}: forbidden Stock addr {m.group(0)} ({forbidden_map[ev]['name']})")
                 elif ev not in allowed_set:
                     errors.append(f"{path.name}:{lineno}: uncataloged 0x88 addr {m.group(0)} (inspect & catalog first)")
-            if path.parent.name == "src" and "sdk_SFS_CreateFile" in line:
+            if path.parent.name == "src" and re.search(r"\bsdk_SFS_CreateFile\b", line):
                 errors.append(f"{path.name}:{lineno}: calls forbidden sdk_SFS_CreateFile")
             if path.name == "sms_v2.h":
                 if re.search(r"#define\s+(WIN_SMSV2_|CTRL_SMSV2_)\w+\s+0x00070[fF]", line):

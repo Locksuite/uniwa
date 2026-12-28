@@ -61,7 +61,7 @@ USER_BASE = 0x88000000
 # SHA-256 del EXEC_USER_IMAGE.bin de Stock V05 10222025: todos los VAs de este script valen solo para el
 STOCK_USER_SHA256 = "774161dc80171c73128c47c8168ad576ef7eba9677863309493a20d695925b03"
 PAYLOAD_BASE = 0x88D24000
-PAYLOAD_MAX = 256 * 1024
+PAYLOAD_MAX = 512 * 1024
 
 SRCS = [
     "src/nokia_ui.c",
@@ -78,6 +78,7 @@ SRCS = [
     "src/voz/vd_crypto.c",
     "src/voz/vd_adpcm.c",
     "src/voz/vd_conf.c",
+    "src/v2000_screenshot.c",
     "src/sms_v2_main.c",
     "apps/hebrew_cal/jewish_core.c",
 ]
@@ -113,6 +114,9 @@ ENTRADAS_RET0 = [
     ("K6", 0x885B6E64, "70b50024", "MMS_EditExisting"),
     # V1 VoLTE whitelist off (allows Argentina carriers)
     ("V1", 0x88AC7254, "38b57a4c", "MMIENG_IsImsWhiteListOpen"),
+    # S1 Disable Stock V05 sales.c telemetry (sales_statistics.52wre.com)
+    ("S1", 0x88AA9AD6, "feb5564d", "Sales_TriggerCB"),
+    ("S1", 0x88AA9A98, "10b50446", "Sales_TimerCB"),
 ]
 
 MMS_MENUS = [
@@ -732,10 +736,13 @@ def compile_payload():
     for app in reg_apps:
         inc_dir = app.get("include_dir")
         src_rel = app.get("source")
+        src_list = app.get("sources")
         if inc_dir:
             app_incs.append(f"-I{inc_dir}")
         if src_rel:
             app_srcs.append(src_rel)
+        if src_list:
+            app_srcs.extend(src_list)
 
     objs = []
     su_files = []
@@ -791,8 +798,11 @@ def compile_payload():
         "sms_v2_hook_font_conv",
         "g_v2000_mainmenu_table",
         "v2000_hook_mainmenu_get_item",
+        "v2000_hook_focus_dispatch",
         "hebrew_cal_menu_entry",
         "zmanim_menu_entry",
+        "epub_reader_menu_entry",
+        "games_menu_entry",
     ]
     for s in req_syms:
         if s not in syms:
@@ -910,18 +920,22 @@ def build(orderlist_va=None, skip_orderlist_fix=False):
     apply_patch(0x885c88e2, "movs", encode_thumb_branch(0x885c88e2, syms["sms_v2_hook_alert_read"], True) + bytes.fromhex("24e0"), "Alert 'Leer' -> Thread/List V2 (skip 0x88B3C686)")
     apply_patch(0x885c8b82, "bl", encode_thumb_branch(0x885c8b82, syms["sms_v2_hook_incoming_refresh"], True), "Incoming SMS -> Live refresh / prompt")
 
-    # MainMenu Extension (9 -> 11 items: +Cal. Hebreo slot 189, +Zmanim slot 196)
-    apply_patch(0x8839fcde, "movs", bytes.fromhex("0b27"), "MainMenu GetStaticItemData count 9->11")
-    apply_patch(0x8839fdd8, "movs", bytes.fromhex("0b25"), "MainMenu GetStaticMenuList count 9->11")
+    # Global Screenshot Hook (long-press Green = MSG_KEYLONG_GREEN 0xFC05 -> E:\Screenshots\shot_NNNN.bmp)
+    apply_patch(0x8835a9a4, "bl", encode_thumb_branch(0x8835a9a4, syms["v2000_hook_focus_dispatch"], True),
+                "Global Screenshot hook (KEYLONG_GREEN -> BMP)")
+
+    # MainMenu Extension (9 -> 13 items: +Cal. Hebreo 189, +Zmanim 196, +Lector 205, +Juegos 206)
+    apply_patch(0x8839fcde, "movs", bytes.fromhex("0d27"), "MainMenu GetStaticItemData count 9->13")
+    apply_patch(0x8839fdd8, "movs", bytes.fromhex("0d25"), "MainMenu GetStaticMenuList count 9->13")
     off_tbl = 0x8839fe40 - USER_BASE
     assert bytes(img[off_tbl : off_tbl + 4]) == struct.pack("<I", 0x8841565C), "Unexpected MainMenu table pool word"
     img[off_tbl : off_tbl + 4] = struct.pack("<I", syms["g_v2000_mainmenu_table"])
-    print(f"  DATA  0x8839fe40 ( 4B) [MainMenu static table -> g_v2000_mainmenu_table[11]]: 0x8841565c -> 0x{syms['g_v2000_mainmenu_table']:08x}")
+    print(f"  DATA  0x8839fe40 ( 4B) [MainMenu static table -> g_v2000_mainmenu_table[13]]: 0x8841565c -> 0x{syms['g_v2000_mainmenu_table']:08x}")
     apply_patch(0x88bc90a6, "bl", encode_thumb_branch(0x88bc90a6, syms["v2000_hook_mainmenu_get_item"], True),
                 "MainMenu Matrix GetStaticItemData -> V2000 wrapper")
 
-    # 4. Base on friend's FOX_S30 mmi_res_240X320.bin + inject only MainMenu slots 189 (HEBCAL) & 196 (ZMANIM)
-    print("\n== mmi_res_240X320.bin (FOX_S30 Base + MainMenu Icons 189/196) ==")
+    # 4. Base on friend's FOX_S30 mmi_res_240X320.bin + inject MainMenu slots 189/196/205/206
+    print("\n== mmi_res_240X320.bin (FOX_S30 Base + MainMenu Icons 189/196/205/206) ==")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     import nokia_theme_res  # antes faltaba aca: la build completa moria con NameError

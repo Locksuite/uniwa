@@ -1,16 +1,16 @@
 # Traspaso y prompt para continuar: UNIWA V2000, ROM V3
 
-Al día el 25/12/2026, rama `rom-mejorada-v3`. La versión anterior de este archivo describía la SMS V2 del 3/12 y su `.pac`, que se reiniciaba en el teléfono: está en el historial de git.
+Al día el 28/12/2026, rama `rom-mejorada-v3`. La versión anterior de este archivo describía la SMS V2 del 3/12 y su `.pac`, que se reiniciaba en el teléfono: está en el historial de git.
 
 ## 1. Dónde está cada cosa
 
 | Qué | Dónde |
 |---|---|
-| Qué se hizo, por qué y qué falta | `ARCHIVO_MAESTRO_V2000.md`, secciones 26 y 27 |
+| Qué se hizo, por qué y qué falta | `ARCHIVO_MAESTRO_V2000.md`, secciones 26, 27 y 28 |
 | Cómo grabarla y probarla, por etapas | `PLAN_ROM_V3.md` |
 | Instalar el servidor de dictado (VPS o Cloudflare Worker) | `99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md` y `cloudflare_worker/README.md` |
 | Cómo hablan el teléfono y el servidor | `99_NO_FLASHEAR_DESARROLLO/dictado/PROTOCOLO.md` |
-| Código del teléfono | `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/src/` |
+| Código del teléfono | `99_NO_FLASHEAR_DESARROLLO/v2000_sms_v2/src/` y `apps/` (`hebrew_cal`, `zmanim`, `epub_reader`, `games`) |
 | Direcciones y estructuras verificadas del Stock V05 | `.agents/skills/mocor-v2000/references/mocor_abi_catalog.json` |
 
 Las ROM (`.pac`) y los archivos del fabricante no están en el repositorio: los excluye `.gitignore`.
@@ -63,9 +63,9 @@ LEÉ PRIMERO, en este orden:
 4. Si vas a tocar el dictado: 99_NO_FLASHEAR_DESARROLLO/dictado/LEEME.md y PROTOCOLO.md
 
 ESTADO:
-- Base Stock V05. Mensajes con 1.500 SMS en hilos y dictado por 4G contra un servidor propio.
-- Pasa todas las pruebas que se pueden hacer sin teléfono. NO corrió en ningún teléfono: no la llames terminada.
-- El tamaño y el SHA-256 del .pac están en PLAN_ROM_V3.md, etapa 0. Si cambiás código, cambian: actualizalos.
+- Base Stock V05. Mensajes con 1.500 SMS en hilos, dictado por 4G (TCP + WebSocket 8080 para Cloudflare Worker), tema Nokia S30+/FOX, Cal. Hebreo (`0x51`), Zmanim (`0x52`), Lector Universal (`0x53`), Juegos Nativos (`0x54`, 15 juegos incl. ajedrez `mcu-max`), Captura de pantalla global (`Verde largo` -> `E:\Screenshots\shot_NNNN.bmp`) y telemetría `sales.c` desactivada (`S1`).
+- Pasa las 10 suites de verificación sin teléfono (incl. `verify_emulation_v2.py` TEST 0..13). NO corrió en ningún teléfono: no la llames terminada.
+- El tamaño (`46.028.786 B`) y el SHA-256 (`6a627b344d8f2bcb956c6f3a3328c87135b95a730abc2187a5ea346592ce0bed`) del `.pac` están en `PLAN_ROM_V3.md`, etapa 0. Si cambiás código, cambian: actualizalos.
 - V09 y las G3 llevan un módulo oculto que arma pedidos con el IMSI (26.1). No las uses de base.
 
 REGLAS:
@@ -85,6 +85,6 @@ QUÉ QUIERO HACER AHORA:
 
 ## 5. Lo que sigue
 
-1. Probarla en un V2000 que haya venido con V05, con `PLAN_ROM_V3.md`.
-2. Poner en marcha el servidor de dictado y medir la precisión con `evaluar`.
-3. Mezclar el PR cuando la prueba salga bien.
+1. Probarla en un V2000 que haya venido con V05, con `PLAN_ROM_V3.md` (incluye etapa 4b: Lector, Juegos, Captura y `sales.c` S1).
+2. Desplegar el Cloudflare Worker (`dictado/cloudflare_worker/`) en `locksuite.download` (con plugin de Cloudflare en una nueva conversación o con `CLOUDFLARE_API_TOKEN`) o VPS Python, y medir precisión con `evaluar`.
+3. Mezclar el PR #1 cuando la prueba en hardware salga bien.

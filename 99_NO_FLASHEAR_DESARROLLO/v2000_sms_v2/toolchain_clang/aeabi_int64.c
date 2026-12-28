@@ -55,3 +55,17 @@ __attribute__((used, noinline)) i64 v2k_divmod64(i64 n, i64 d, i64 *rem) {
 
 V2K_WRAP(__aeabi_uldivmod, v2k_udivmod64)
 V2K_WRAP(__aeabi_ldivmod, v2k_divmod64)
+
+__attribute__((used)) void __aeabi_memcpy(void *dst, const void *src, u32 n) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    while (n--) *d++ = *s++;
+}
+
+__attribute__((used)) void __aeabi_memcpy4(void *dst, const void *src, u32 n) {
+    __aeabi_memcpy(dst, src, n);
+}
+
+__attribute__((used)) void __aeabi_memcpy8(void *dst, const void *src, u32 n) {
+    __aeabi_memcpy(dst, src, n);
+}

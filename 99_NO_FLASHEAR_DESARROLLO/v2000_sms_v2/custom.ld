@@ -3,7 +3,7 @@ ENTRY(sms_v2_cold_boot_init)
 
 MEMORY
 {
-    PAYLOAD (rx) : ORIGIN = 0x88D24000, LENGTH = 256K
+    PAYLOAD (rx) : ORIGIN = 0x88D24000, LENGTH = 512K
 }
 
 SECTIONS
@@ -13,6 +13,8 @@ SECTIONS
     .text : ALIGN(4)
     {
         *(.text*)
+        *(.doc.text*)
+        *(.pdf.text*)
         . = ALIGN(4);
         *(.rodata*)
         . = ALIGN(4);

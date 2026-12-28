@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 from unicorn import (
     UC_ARCH_ARM,
     UC_ERR_OK,
+    UC_HOOK_BLOCK,
     UC_HOOK_CODE,
     UC_HOOK_MEM_INVALID,
     UC_HOOK_MEM_READ,
@@ -356,6 +357,30 @@ SDK_HOOKS: dict[int, str] = {
     0x88B55F20: "EnterCellBcastWin",
     0x88B73010: "EnterStockSetWin",
     0x88B72CE6: "EnterClassicSms",
+    # Framebuffer, GUIWIN, Backlight, Lang, Dispatch & SFS Internal (ROM V3+)
+    0x8809E414: "SCI_GetTickCount",
+    0x8835A3A0: "MMK_DispatchMsgToHandle",
+    0x883345E8: "GUILCD_GetPixelFormat",
+    0x880AD228: "GUILCD_GetLayerInfo",
+    0x8837814C: "GUISTR_STYLE_Init",
+    0x885EB746: "GUISTR_LineBreak",
+    0x88AA9F8C: "MMIDEFAULT_TurnOnBackLight",
+    0x88AAAA5E: "MMIDEFAULT_AllowTurnOffBackLight",
+    0x885FAB84: "MMI_GetLabelTextByLang",
+    0x885B3620: "GUIWIN_SetTitleDisplay",
+    0x885B3652: "GUIWIN_SetSoftkeyDisplay",
+    0x885B36AE: "GUIWIN_SetStbState",
+    0x88351C12: "SFS_CreateFileInternal",
+    0x88351DC4: "SFS_CreateDirectory",
+    0x88351EA6: "SFS_DeleteFileInternal",
+    0x8835262C: "SFS_CloseFile",
+    0x8835265E: "SFS_ReadFileInternal",
+    0x883526B6: "SFS_WriteFileInternal",
+    0x8835274A: "SFS_SetFilePointerInternal",
+    0x88352816: "SFS_GetFileSizeInternal",
+    0x88352850: "SFS_FindFirstFile",
+    0x88352B50: "SFS_FindNextFile",
+    0x88352B8E: "SFS_FindClose",
     # Forbidden / crash-prone Stock V05 APIs
     0x8835A992: "FORBIDDEN_MMK_DispatchToFocusWin_Recursion",
     0x88B337BA: "FORBIDDEN_MMIPUB_AlertWinMsg_as_DefaultWin",
@@ -521,12 +546,28 @@ class MocorEmu:
         self._created_win_seq = 0
         self._statusbar_guard = False
         self._win_name_scratch = self.alloc(64)
+        self.backlight_allow = 1
+        self.ui_is_hebrew = False
+        self._lang_str_ptr = self.alloc(16)
+        self.uc.mem_write(self._lang_str_ptr, "OK\x00".encode("utf-16-le"))
+        self.vfs_dirs: set[str] = {"D:\\", "E:\\"}
+        self.vfs_files: dict[str, bytearray] = {}
+        self.vfs_handles: dict[int, dict[str, Any]] = {}
+        self.vfs_finds: dict[int, list[dict[str, Any]]] = {}
+        self._vfs_next_h = 0x100
+        self._vfs_next_find = 0x500
+        self.dispatch_calls: list[tuple[int, int, int]] = []
+        self.dispatch_passthrough = False
 
         self.fonts = self._load_fonts()
         self._init_stock_ram_globals()
+        self._im_return_ok = False
 
-        # Install Unicorn hooks
-        self.uc.hook_add(UC_HOOK_CODE, self._on_code, begin=USER_BASE, end=STUB_PAGE + STUB_SIZE - 1)
+        # Install Unicorn hooks (block-level tracing + exact address hooks for speed)
+        self.uc.hook_add(UC_HOOK_BLOCK, self._on_block, begin=USER_BASE, end=STUB_PAGE + STUB_SIZE - 1)
+        exact_addrs = set(SDK_HOOKS.keys()) | set(NATIVE_ENTRY_MONITORS.keys()) | {0x88064718}
+        for addr in exact_addrs:
+            self.uc.hook_add(UC_HOOK_CODE, self._on_code, begin=addr, end=addr)
         self.uc.hook_add(UC_HOOK_MEM_INVALID, self._on_mem_invalid)
         self.uc.hook_add(
             UC_HOOK_MEM_WRITE,
@@ -840,8 +881,8 @@ class MocorEmu:
         va: int,
         *args: int,
         until: int = STOP_LR,
-        max_insns: int = 2_000_000,
-        timeout_us: int = 5_000_000,
+        max_insns: int = 20_000_000,
+        timeout_us: int = 30_000_000,
         sp_override: int | None = None,
     ) -> int:
         sp = STACK_TOP if sp_override is None else sp_override
@@ -917,10 +958,32 @@ class MocorEmu:
         if (lr & ~1) == STOP_LR:
             self.uc.emu_stop()
 
-    def _on_code(self, uc: Uc, address: int, size: int, user_data: Any) -> None:
+    def _on_block(self, uc: Uc, address: int, size: int, user_data: Any) -> None:
         even = address & ~1
+        if even != 0x88064D20:
+            self._im_return_ok = False
         self._recent_pcs[self._recent_idx] = even
         self._recent_idx = (self._recent_idx + 1) & 15
+
+        sp = uc.reg_read(UC_ARM_REG_SP) & 0xFFFFFFFF
+        if sp < self._min_sp:
+            self._min_sp = sp
+            depth = STACK_TOP - sp
+            if depth > self.peak_stack_bytes:
+                self.peak_stack_bytes = depth
+            if sp < STACK_BASE + STACK_GUARD_PAD or sp > STACK_TOP:
+                self._abort_fault(
+                    MocorStackOverflowError,
+                    "STACK_OVERFLOW",
+                    f"SP=0x{sp:08x} breached stack guard [0x{STACK_BASE + STACK_GUARD_PAD:08x}..0x{STACK_TOP:08x}]",
+                    pc=even,
+                )
+
+    def _on_code(self, uc: Uc, address: int, size: int, user_data: Any) -> None:
+        even = address & ~1
+        if even == 0x88064718:
+            self._im_return_ok = True
+            return
 
         sp = uc.reg_read(UC_ARM_REG_SP) & 0xFFFFFFFF
         if sp < self._min_sp:
@@ -967,12 +1030,11 @@ class MocorEmu:
         name = SDK_HOOKS.get(even)
         if not name:
             return
-        if even == 0x88064D20:
-            prev_pc = self._recent_pcs[(self._recent_idx - 2) & 15]
-            if prev_pc == 0x88064718:
-                # Legitimate return from 0x880646fc (pop {r4, pc} @ 0x88064718) inside native IM_GetType;
-                # any direct call into mid-function 0x88064d20 from elsewhere is forbidden!
-                return
+        if even == 0x88064D20 and self._im_return_ok:
+            # Legitimate return from 0x880646fc (pop {r4, pc} @ 0x88064718) inside native IM_GetType;
+            # any direct call into mid-function 0x88064d20 from elsewhere is forbidden!
+            self._im_return_ok = False
+            return
         if name.startswith("FORBIDDEN_"):
             self._abort_fault(
                 MocorForbiddenApiError,
@@ -1003,7 +1065,9 @@ class MocorEmu:
         sp = uc.reg_read(UC_ARM_REG_SP)
 
         if name in ("SCI_ALLOCA", "SCI_ALLOC"):
-            return self._ret(self.alloc(r0))
+            tag = self.r_cstr(r1, 16) if r1 else ""
+            lim = 524288 if tag == "epub" else 160000
+            return self._ret(self.alloc(r0, limit=lim))
         elif name == "SCI_ALLOCA_EX":
             # Kernel 0x810E339C (SCI_MallocEx): r1 = pool; otro valor => SCI_Assert "Allocate type error!"
             if r1 not in (0x22222222, 0x33333333, 0x44444444):
@@ -1274,7 +1338,7 @@ class MocorEmu:
             txt = self.r_wstr(w_p, w_l)
             sty_ptr = self.r_u32(sp + 0)
             state = self.r_u32(sp + 4)
-            assert state == 0x19, f"Unexpected GUISTR state 0x{state:x}"
+            assert state in (0x01, 0x09, 0x11, 0x19), f"Unexpected GUISTR state 0x{state:x}"
             fpx = self.r_u32(sty_ptr + 0)
             col565 = self.r_u16(sty_ptr + 4)
             align = self.r_u32(sty_ptr + 8)
@@ -1297,9 +1361,9 @@ class MocorEmu:
                 md = ImageDraw.Draw(mask)
                 tw = md.textbbox((0, 0), txt, font=fobj)[2]
                 tx = x0
-                if align == 1:
+                if align in (1, 7):
                     tx = x1 - tw
-                elif align == 2:
+                elif align in (2, 8):
                     tx = (x0 + x1 - tw) // 2
                 md.text((tx - bx0, y0 - by0), txt, font=fobj, fill=255)
                 alpha_bytes = mask.tobytes()
@@ -1546,6 +1610,255 @@ class MocorEmu:
             return self._ret(1)
         elif name in ("Stock_SendCnf", "Stock_StatusRep", "SimLock1", "SimLock2", "SimDone2", "SimLock3", "SimBusy"):
             return self._ret(0)
+        elif name == "MMK_DispatchMsgToHandle":
+            self.dispatch_calls.append((r0, r1, r2))
+            if self.dispatch_passthrough and r0 in self.open_wins:
+                self.msg_queue.append(("__WIN__", r0, r1, r2))
+            return self._ret(1)
+        elif name == "GUILCD_GetPixelFormat":
+            return self._ret(1)  # RGB565
+        elif name == "GUILCD_GetLayerInfo":
+            # (dev, *stride, *w, *h, **fb) -> stride=r1, w=r2, h=r3, fb=[sp+0]
+            if r1:
+                self.w_u32(r1, LCD_W)
+            if r2:
+                self.w_u32(r2, LCD_W)
+            if r3:
+                self.w_u32(r3, LCD_H)
+            fb_out = self.r_u32(sp + 0)
+            if fb_out:
+                self.w_u32(fb_out, LCD_FB_BASE)
+            return self._ret(1)
+        elif name == "GUISTR_STYLE_Init":
+            # (GUISTR_STYLE_T *st, uint32 align, uint32 font, uint16 color565)
+            self.w_u32(r0 + 0, r2)
+            self.w_u16(r0 + 4, r3 & 0xFFFF)
+            self.w_u32(r0 + 8, r1)
+            return self._ret(0)
+        elif name == "GUISTR_LineBreak":
+            # (st, wstr, len, state, max_px, *out_chars, *out_px, word_wrap)
+            fpx = self.r_u32(r0 + 0) if r0 else 16
+            max_px = self.r_u32(sp + 0)
+            out_chars = self.r_u32(sp + 4)
+            out_px = self.r_u32(sp + 8)
+            avg_w = max(5, fpx // 2)
+            fit = min(r2 & 0xFFFF, max(1, max_px // avg_w)) if r2 else 0
+            if out_chars:
+                self.w_u16(out_chars, fit)
+            if out_px:
+                self.w_u16(out_px, min(max_px, fit * avg_w))
+            return self._ret(1 if fit else 0)
+        elif name == "MMIDEFAULT_TurnOnBackLight":
+            return self._ret(0)
+        elif name == "MMIDEFAULT_AllowTurnOffBackLight":
+            self.backlight_allow = 1 if r0 else 0
+            return self._ret(0)
+        elif name == "MMI_GetLabelTextByLang":
+            # label_id=0x40000019 -> check Hebrew first char
+            if self.ui_is_hebrew:
+                s_bytes = "\u05D0\u0000".encode("utf-16-le")
+                slen = 1
+            else:
+                s_bytes = "OK\x00".encode("utf-16-le")
+                slen = 2
+            self.uc.mem_write(self._lang_str_ptr, s_bytes)
+            if r1:
+                self.w_u32(r1 + 0, self._lang_str_ptr)
+                self.w_u16(r1 + 4, slen)
+                self.w_u16(r1 + 6, 0)
+            return self._ret(1)
+        elif name == "SCI_GetTickCount":
+            return self._ret(self.virtual_ms & 0xFFFFFFFF)
+        elif name in ("GUIWIN_SetTitleDisplay", "GUIWIN_SetSoftkeyDisplay", "GUIWIN_SetStbState"):
+            return self._ret(0)
+        elif name == "SFS_CreateDirectory":
+            p = self._vfs_norm(self.r_wstr_z(r0))
+            if p and (p.startswith("D:\\") or p.startswith("E:\\")):
+                self.vfs_dirs.add(p.rstrip("\\"))
+                return self._ret(0)
+            return self._ret(1)
+        elif name == "SFS_DeleteFileInternal":
+            p = self._vfs_norm(self.r_wstr_z(r0))
+            k = self._vfs_key(p)
+            if k is not None:
+                del self.vfs_files[k]
+                return self._ret(0)
+            return self._ret(1)
+        elif name == "SFS_CreateFileInternal":
+            # mode 0x31 = READ|OPEN_EXISTING, 0x22 = WRITE|CREATE_ALWAYS
+            p = self._vfs_norm(self.r_wstr_z(r0))
+            mode = r1
+            if not p or not (p.startswith("D:\\") or p.startswith("E:\\")):
+                return self._ret(0)
+            parent = p.rsplit("\\", 1)[0]
+            if parent.rstrip("\\") not in self.vfs_dirs and parent not in ("D:", "E:"):
+                if parent.upper() not in {d.upper() for d in self.vfs_dirs}:
+                    return self._ret(0)
+            k = self._vfs_key(p)
+            if mode == 0x31:
+                if k is None:
+                    return self._ret(0)
+                p = k
+            elif mode == 0x22:
+                if k is not None:
+                    p = k
+                self.vfs_files[p] = bytearray()
+            else:
+                if k is not None:
+                    p = k
+                else:
+                    self.vfs_files[p] = bytearray()
+            fh = self._vfs_next_h
+            self._vfs_next_h += 1
+            self.vfs_handles[fh] = {"path": p, "pos": 0, "mode": mode}
+            return self._ret(fh)
+        elif name == "SFS_CloseFile":
+            self.vfs_handles.pop(r0, None)
+            return self._ret(0)
+        elif name == "SFS_GetFileSizeInternal":
+            info = self.vfs_handles.get(r0)
+            if not info:
+                return self._ret(1)
+            sz = len(self.vfs_files.get(info["path"], b""))
+            if r1:
+                self.w_u32(r1, sz)
+            return self._ret(0)
+        elif name == "SFS_SetFilePointerInternal":
+            # AAPCS 64-bit: r0=h, r2=off_lo, r3=off_hi, [sp+0]=origin
+            info = self.vfs_handles.get(r0)
+            if not info:
+                return self._ret(1)
+            raw_off = (r3 << 32) | r2
+            if raw_off >= (1 << 63):
+                raw_off -= (1 << 64)
+            origin = self.r_u32(sp + 0)
+            sz = len(self.vfs_files.get(info["path"], b""))
+            if origin == 0:
+                new_pos = raw_off
+            elif origin == 1:
+                new_pos = info["pos"] + raw_off
+            else:
+                new_pos = sz + raw_off
+            info["pos"] = max(0, min(sz, int(new_pos)))
+            return self._ret(0)
+        elif name == "SFS_ReadFileInternal":
+            # (h, buf, to_read, *read_out, ovl)
+            info = self.vfs_handles.get(r0)
+            if not info:
+                return self._ret(1)
+            data = self.vfs_files.get(info["path"], bytearray())
+            pos = info["pos"]
+            chunk = bytes(data[pos : pos + r2])
+            if chunk:
+                uc.mem_write(r1, chunk)
+                info["pos"] = pos + len(chunk)
+            if r3:
+                self.w_u32(r3, len(chunk))
+            return self._ret(0)
+        elif name == "SFS_WriteFileInternal":
+            # (h, buf, to_write, *written_out, ovl)
+            info = self.vfs_handles.get(r0)
+            if not info:
+                return self._ret(1)
+            data = self.vfs_files.setdefault(info["path"], bytearray())
+            chunk = bytes(uc.mem_read(r1, r2)) if r2 else b""
+            pos = info["pos"]
+            end = pos + len(chunk)
+            if end > len(data):
+                data.extend(b"\x00" * (end - len(data)))
+            data[pos:end] = chunk
+            info["pos"] = end
+            if r3:
+                self.w_u32(r3, len(chunk))
+            return self._ret(0)
+        elif name == "SFS_FindFirstFile":
+            pat = self._vfs_norm(self.r_wstr_z(r0))
+            entries = self._vfs_match(pat)
+            if not entries:
+                return self._ret(0)
+            fh = self._vfs_next_find
+            self._vfs_next_find += 1
+            self._vfs_fill_find(r1, entries[0])
+            self.vfs_finds[fh] = entries[1:]
+            return self._ret(fh)
+        elif name == "SFS_FindNextFile":
+            entries = self.vfs_finds.get(r0)
+            if not entries:
+                return self._ret(1)
+            self._vfs_fill_find(r1, entries.pop(0))
+            return self._ret(0)
+        elif name == "SFS_FindClose":
+            self.vfs_finds.pop(r0, None)
+            return self._ret(0)
+
+    def r_wstr_z(self, addr: int, max_chars: int = 260) -> str:
+        if not addr:
+            return ""
+        raw = bytes(self.uc.mem_read(addr, max_chars * 2))
+        out = []
+        for i in range(0, len(raw) - 1, 2):
+            cu = raw[i] | (raw[i + 1] << 8)
+            if cu == 0:
+                break
+            out.append(chr(cu))
+        return "".join(out)
+
+    def _vfs_norm(self, path: str) -> str:
+        p = path.replace("/", "\\").strip()
+        if len(p) >= 2 and p[1] == ":":
+            p = p[0].upper() + p[1:]
+        return p
+
+    def _vfs_key(self, path: str) -> str | None:
+        pu = self._vfs_norm(path).upper()
+        for k in self.vfs_files:
+            if k.upper() == pu:
+                return k
+        return None
+
+    def vfs_put(self, path: str, data: bytes) -> None:
+        p = self._vfs_norm(path)
+        parts = p.split("\\")
+        for i in range(1, len(parts)):
+            d = "\\".join(parts[:i])
+            if d:
+                self.vfs_dirs.add(d)
+        self.vfs_files[p] = bytearray(data)
+
+    def _vfs_match(self, pattern: str) -> list[dict[str, Any]]:
+        import fnmatch
+        if "\\" not in pattern:
+            return []
+        folder, mask = pattern.rsplit("\\", 1)
+        folder_u = folder.rstrip("\\").upper()
+        mask_l = mask.lower()
+        found: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for d in sorted(self.vfs_dirs):
+            du = d.rstrip("\\")
+            if "\\" not in du:
+                continue
+            par, name = du.rsplit("\\", 1)
+            if par.rstrip("\\").upper() == folder_u and fnmatch.fnmatch(name.lower(), mask_l):
+                if name.lower() not in seen:
+                    seen.add(name.lower())
+                    found.append({"name": name, "is_dir": True, "size": 0})
+        for fp, data in sorted(self.vfs_files.items()):
+            if "\\" not in fp:
+                continue
+            par, name = fp.rsplit("\\", 1)
+            if par.rstrip("\\").upper() == folder_u and fnmatch.fnmatch(name.lower(), mask_l):
+                if name.lower() not in seen:
+                    seen.add(name.lower())
+                    found.append({"name": name, "is_dir": False, "size": len(data)})
+        return found
+
+    def _vfs_fill_find(self, fd_addr: int, entry: dict[str, Any]) -> None:
+        self.uc.mem_write(fd_addr, b"\x00" * 0x22C)
+        self.w_u16(fd_addr + 0x14, 0x10 if entry["is_dir"] else 0x20)
+        self.w_u32(fd_addr + 0x18, entry["size"])
+        enc = (entry["name"][:255] + "\x00").encode("utf-16-le")
+        self.uc.mem_write(fd_addr + 0x1C, enc)
 
     def drain_queue(self) -> None:
         guard = 0

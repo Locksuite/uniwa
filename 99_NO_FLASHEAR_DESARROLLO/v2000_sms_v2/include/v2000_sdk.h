@@ -307,6 +307,7 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define MSG_KEYREPEAT_DOWN   (MSG_KEYREPEAT_BASE | KEY_DOWN)
 #define MSG_KEYREPEAT_CANCEL (MSG_KEYREPEAT_BASE | KEY_CANCEL)
 #define MSG_KEYLONG_0        (MSG_KEYLONG_BASE | KEY_0)
+#define MSG_KEYLONG_GREEN    (MSG_KEYLONG_BASE | KEY_GREEN)
 #define MSG_KEYLONG_CANCEL   (MSG_KEYLONG_BASE | KEY_CANCEL)
 #define MSG_KEYLONG_HASH     (MSG_KEYLONG_BASE | KEY_HASH)
 #define MSG_KEYLONG_STAR     (MSG_KEYLONG_BASE | KEY_STAR)
@@ -475,6 +476,40 @@ _Static_assert(sizeof(GUIEDIT_INIT_DATA_T) == 28, "GUIEDIT_INIT_DATA_T must be 2
 #define sdk_AllowTurnOffBackLight ((void (*)(uint32 allow))0x88aaaa5fu)
 #define V2000_HCODEC_NULL_PTR ((const volatile uint32 *)0x81703cb4u)   /* "NULL_CODEC" */
 #define V2000_HDEV_REC_PTR    ((const volatile uint32 *)0x81703cf8u)   /* "ARMVB_RECORD" */
+
+/* --- SFS_FIND_DATA_T (0x22C = 556 B, verified at V05 0x88352850 / V09 0x8856e352) --- */
+typedef struct {
+    uint8  pad0[0x14];
+    uint16 attr;           /* +0x14: 0x10 = directory */
+    uint16 pad1;
+    uint32 length;         /* +0x18: file size */
+    wchar  name[256];      /* +0x1C: UTF-16LE long name */
+    uint8  short_name[16]; /* +0x21C */
+} SFS_FIND_DATA_T;
+
+_Static_assert(sizeof(SFS_FIND_DATA_T) == 0x22Cu, "SFS_FIND_DATA_T must be 0x22C bytes");
+
+/* --- Framebuffer, GUIWIN, Backlight, Lang, SFS Internal & Focus Dispatch (Stock V05 verified) --- */
+#define sdk_MMK_DispatchMsgToHandle    ((uint32 (*)(uint32 win, uint32 msg_id, const void *param))0x8835a3a1u)
+#define sdk_GUILCD_GetPixelFormat      ((uint32 (*)(const GUI_LCD_DEV_INFO *dev))0x883345e9u)
+#define sdk_GUILCD_GetLayerInfo        ((uint32 (*)(const GUI_LCD_DEV_INFO *dev, uint32 *stride, uint32 *w, uint32 *h, void **fb))0x880ad229u)
+#define sdk_GUISTR_STYLE_Init          ((void   (*)(GUISTR_STYLE_T *st, uint32 align, uint32 font, uint16 color565))0x8837814du)
+#define sdk_GUISTR_LineBreak           ((uint32 (*)(const GUISTR_STYLE_T *st, const wchar *wstr, uint16 len, uint32 state, uint32 max_px, uint16 *out_chars, uint16 *out_px, uint32 word_wrap))0x885eb747u)
+#define sdk_MMIDEFAULT_TurnOnBackLight ((void   (*)(void))0x88aa9f8du)
+#define sdk_MMI_GetLabelTextByLang     ((uint32 (*)(uint32 label_id, MMI_STRING_T *out))0x885fab85u)
+#define sdk_GUIWIN_SetTitleDisplay     ((void   (*)(uint32 win_id, uint32 state))0x885b3621u)
+#define sdk_GUIWIN_SetSoftkeyDisplay   ((void   (*)(uint32 win_id, uint32 a, uint32 b))0x885b3653u)
+#define sdk_GUIWIN_SetStbState         ((void   (*)(uint32 win_id))0x885b36afu)
+#define sdk_SFS_CreateFileInternal     ((uint32 (*)(const wchar *wpath, uint32 mode, uint32 share, uint32 attr))0x88351c13u)
+#define sdk_SFS_CreateDirectory        ((uint32 (*)(const wchar *wpath, void *ovl))0x88351dc5u)
+#define sdk_SFS_DeleteFileInternal     ((uint32 (*)(const wchar *wpath, void *ovl))0x88351ea7u)
+#define sdk_SFS_ReadFileInternal       ((uint32 (*)(uint32 h, void *buf, uint32 to_read, uint32 *read_out, void *ovl))0x8835265fu)
+#define sdk_SFS_WriteFileInternal      ((uint32 (*)(uint32 h, const void *buf, uint32 to_write, uint32 *written_out, void *ovl))0x883526b7u)
+#define sdk_SFS_SetFilePointerInternal ((uint32 (*)(uint32 h, int64 offset, uint32 origin))0x8835274bu)
+#define sdk_SFS_GetFileSizeInternal    ((uint32 (*)(uint32 h, uint32 *size_out))0x88352817u)
+#define sdk_SFS_FindFirstFile          ((uint32 (*)(const wchar *pattern, SFS_FIND_DATA_T *fd))0x88352851u)
+#define sdk_SFS_FindNextFile           ((uint32 (*)(uint32 h, SFS_FIND_DATA_T *fd))0x88352b51u)
+#define sdk_SFS_FindClose              ((uint32 (*)(uint32 h))0x88352b8fu)
 
 /* Simulador host (x86 -m32): redirige cada sdk_X a host_X. Sin efecto en el build ARM. */
 #ifdef V2000_HOST_SIM

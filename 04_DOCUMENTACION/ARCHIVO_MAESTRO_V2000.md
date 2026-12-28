@@ -1144,3 +1144,52 @@ El `.pac` no está en el repositorio porque `.gitignore` excluye las ROM. Siguie
 
 **Pendiente `[NO VERIFICADO EN HARDWARE]`**: probar `V2000_ROM_V3.pac` en un UNIWA V2000 real (V05) siguiendo `PLAN_ROM_V3.md`, y desplegar el Worker en Cloudflare corriendo `deploy.sh` con `CLOUDFLARE_API_TOKEN`.
 
+
+---
+
+## 28. Fase 2 ROM V3: `sales.c` Desactivado (`S1`), Lector Universal (`0x53`), Juegos Nativos (`0x54`) y Captura Global (`0xFC05`) (`rom-mejorada-v3`, 2026-12-28)
+
+> Estado: `.pac` recompilado y verificado al 100% (10/10 suites sin teléfono). **NO probado en ningún teléfono (`[NO VERIFICADO EN HARDWARE]`).** Kiwix excluido según indicación del usuario.
+
+### 28.1 Cambios Binarios y Apps Portadas sobre Stock V05 (`[VERIFICADO EN BINARIO]`)
+- **Partición `UserImg`**: verificado en `fdl2.bin @ 0xf5c8`: `0x80000004 = 0x0100 * 64 KB = 16.00 MiB (16,777,216 B)`. `custom.ld` ampliado a `LENGTH = 512K` (`payload_max_bytes = 524,288` en `mocor_abi_catalog.json`), con secciones `*(.doc.text*)` y `*(.pdf.text*)` dentro de `.text`. `toolchain_clang/aeabi_int64.c` incorpora `__aeabi_memcpy`, `__aeabi_memcpy4` y `__aeabi_memcpy8` byte-safe.
+- **Telemetría `sales.c` desactivada (`S1`)**:
+  - `0x88AA9AD6` (`Sales_TriggerCB`, `feb5564d` -> `00207047`, `RET0`).
+  - `0x88AA9A98` (`Sales_TimerCB`, `10b50446` -> `00207047`, `RET0`, único llamador del HTTP POST a `sales_statistics.52wre.com`).
+  - Se preserva la inicialización NV del módulo (`0x88AA9B28`).
+- **Lector Universal (`apps/epub_reader/`, `WIN_EPUB_READER_MAIN = 0x003E0130`, MainMenu `0x53`, `"Lector"`, `slot[205]`)**:
+  - Soporta EPUB (DEFLATE), PDF (texto + escaneados), DOCX, DOC, TXT, RTF y HTML con fuente hebrea 2 bpp + nikud.
+  - Adaptado sin literales `0x88xxxxxx` (`epub_mocor_api.h`), usando `sdk_SFS_*Internal`, `sdk_StoreUpdateRect`, `k_epub_lcd_dev = {0,0}` y teclas físicas V05 (`LSK=0x16`, `OK=0x1B`, `RSK=0x17`, `0=0x12`, `*=0x11`, `#=0x13`).
+  - Buffers de pila grandes (`hd[1024]`, `refs/parts/plen`, `hdr[512]`, `combined[256]+segs[24]`, `lengths[288+32]`) movidos al heap; `settings_load`/auto-reopen diferido al primer `on_paint()`.
+- **Juegos Nativos (`apps/games/`, `WIN_GAMES_MAIN = 0x003E0140`, MainMenu `0x54`, `"Juegos"`, `slot[206]`)**:
+  - 15 juegos offline (incl. Snake, 2048, Tetris, Sokoban, Buscaminas, Sudoku, Conecta 4, Reversi, Damas y Ajedrez con motor `mcu-max`).
+  - Adaptado sin literales `0x88xxxxxx` (`games_mocor_api.h`), timers con `__FILE__`/`__LINE__` no nulos (`sdk_MMK_StartWinTimer`), récords diferidos al primer `render()` y `sdk_GetTickMs()` en semilla RNG.
+- **Captura de Pantalla Global (`include/v2000_screenshot.h`, `src/v2000_screenshot.c`)**:
+  - Hook en `0x8835A9A4` (dentro de `MMK_DispatchToFocusWin`) que intercepta `MSG_KEYLONG_GREEN = 0xFC05` (0 manejadores previos en Stock V05) y reenvía el resto de mensajes a `MMK_DispatchMsgToHandle` (`0x8835A3A0` / call `0x8835A3A1`).
+  - Guarda BMP 24-bit `240×320` (`230,454 B`) secuencialmente en `E:\Screenshots\shot_NNNN.bmp` (fallback `D:\Screenshots\`), 0 `.data/.bss`, buffers en heap y toast en `y=300..319` respetando la barra de estado nativa (`y < 18`).
+- **MainMenu de 13 ítems e íconos**: `g_v2000_mainmenu_table[13]` (`0x51..0x54`: `"Cal. Hebreo"`, `"Zmanim"`, `"Lector"`, `"Juegos"`), conteos `0d27`/`0d25` en `0x8839FCDE`/`0x8839FDD8`, íconos 60×60 4× supersampled en `slot[205]` (`0x400000CE`) y `slot[206]` (`0x400000CF`) sin referencias previas en Stock V05.
+
+### 28.2 Mejoras en Emulador y Verificación (`[PROBADO EN EMULACIÓN]`)
+- `emulator/mocor_emu.py`: hook agregado para `SCI_GetTickCount` (`0x8809E414` -> `virtual_ms`), 22 hooks `SDK_HOOKS` nuevos (`SFS_*Internal`, `GUILCD_*`, `GUIWIN_*`, `MMK_DispatchMsgToHandle`, etc.), VFS case-insensitive `D:\`/`E:\`, y migración de `UC_HOOK_CODE` global a `UC_HOOK_BLOCK` + hooks puntuales (`_im_return_ok` para `0x88064718 -> 0x88064D20`, presupuesto `20M insns / 30s`).
+- `.agents/skills/mocor-v2000/scripts/check_v2000.py`: ajuste de palabra completa `\bsdk_SFS_CreateFile\b` para no marcar como falso positivo a `sdk_SFS_CreateFileInternal`.
+- `host_sim/comprobar_arm.sh`: actualizado para compilar el payload completo (`v2000_screenshot.c`, `apps/epub_reader/*.c`, `apps/games/*.c`, `toolchain_clang/aeabi_int64.c`, sin el stub `div.s`).
+- `verify_emulation_v2.py`: `TEST 7` actualizado a 13 ítems y nuevos `TEST 10` (`S1`), `TEST 11` (`epub_reader`), `TEST 12` (`games` en `emu_g` aislado) y `TEST 13` (captura global `0xFC05`).
+
+| Artefacto / Verificación | Resultado |
+|---|---|
+| `V2000_ROM_V3.pac` (`05_ROM_LISTA_PARA_FLASHEAR/`) | **`46,028,786 B`**, SHA-256 `6a627b344d8f2bcb956c6f3a3328c87135b95a730abc2187a5ea346592ce0bed`, `wCRC1=0x6cf6`, `wCRC2=0x4035` (25 particiones restantes idénticas por SHA-256 a Stock V05) |
+| `EXEC_USER_IMAGE.bin` | `14,118,480 B` (partición `UserImg` `16.00 MiB`, `2.66 MB` libres), SHA-256 `d7e5f89bb06370709257f1cfd65e085002590ae2e7b48e6a5e5b87faf648f5d9` |
+| `mmi_res_240X320.bin` | `11,598,348 B` exactos, SHA-256 `4ad4e9dd47fed7bc81124db0fbff86859baf8b4533fe16c52d1a8ae923b409e9` (`mod[1] sec[0]`: `281,448 / 547,452 B`, `266 KB` libres) |
+| Payload (`build_v2000_sms_v2.py`) | **`339,528 B`** (`<= 524,288 B`), `.data=0`, `.bss=0`, `0` accesos desalineados, peor frame `j_scan=488 B` (`<= 512 B`), cadena más profunda `1,176 B` (`<= 1,280 B`) |
+| 1. `verify_emulation_v2.py` | **PASS** — `TEST 0..13` (`lcd_flushes=5085`, `13/13` nativas, `peak_stack=1064 B`, `heap=OK`) |
+| 2. `validate_theme.py` | **PASS** — `67/67` pares WCAG/RGB565 |
+| 3. `sim_run.py --scenario all --verify-detectors` | **PASS** — `6/6` detectores, `5/5` escenarios |
+| 4. `check_v2000.py` | **PASS** — exit 0, invariantes OK, sin firewall PDP `V5/V6` en `0x88B093FE` |
+| 5. `host_sim/run_sim.sh` | **PASS** — `14,768` + `14,240` checks OK, fuzz `24×5,000`, `0` fallas |
+| 6. `host_sim/comprobar_arm.sh` | **PASS** — `.text=336872`, `.data=0`, `.bss=0`, `0` desalineados, peor frame `488 B`, cadena `1,176 B` |
+| 7. `dictado/pruebas/correr.py` | **PASS** — `106` pruebas en `38 s` |
+| 8. `dictado/cloudflare_worker/tests/test_worker.mjs` | **PASS** — `6/6` suites, benchmark CPU `194.0 ms` |
+| 9. `dictado/verificacion/lista_real.py` | **PASS** — `604` SMS en lista real Stock |
+| 10. `dictado/verificacion/firmware_e2e.py` | **PASS** — `[TCP]` `2,165,108` + `[WS:8080]` `1,027,413` accesos alineados |
+
+**Pendiente `[NO VERIFICADO EN HARDWARE]`**: flashear y probar `V2000_ROM_V3.pac` en un UNIWA V2000 Stock V05 siguiendo `PLAN_ROM_V3.md` (incluye etapa 4b), y desplegar `dictado/cloudflare_worker/` en `locksuite.download`.

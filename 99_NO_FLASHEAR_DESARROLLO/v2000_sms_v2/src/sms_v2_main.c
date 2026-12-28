@@ -2,6 +2,8 @@
 #ifndef V2000_HOST_SIM /* el simulador host no incluye las apps de calendario */
 #include "../apps/hebrew_cal/hebrew_cal.h"
 #include "../apps/zmanim/zmanim.h"
+#include "../apps/epub_reader/epub_reader.h"
+#include "../apps/games/games_app.h"
 #endif
 
 /* =========================================================================
@@ -494,7 +496,7 @@ void sms_v2_hook_enter_box_entry(uint32 box_type) {
 }
 
 /* =========================================================================
- * MainMenu Extension (9 Stock Items -> 11 Items: +Cal. Hebreo, +Zmanim)
+ * MainMenu Extension (9 Stock Items -> 13 Items: +Cal. Hebreo, +Zmanim, +Lector, +Juegos)
  * Stride = 24 bytes per item matching Stock table at 0x8841565c.
  * ========================================================================= */
 
@@ -509,8 +511,10 @@ typedef struct {
 
 static const wchar k_mm_hebcal_lbl[] = { 'C','a','l','.',' ','H','e','b','r','e','o', 0 };
 static const wchar k_mm_zmanim_lbl[] = { 'Z','m','a','n','i','m', 0 };
+static const wchar k_mm_reader_lbl[] = { 'L','e','c','t','o','r', 0 };
+static const wchar k_mm_games_lbl[]  = { 'J','u','e','g','o','s', 0 };
 
-const V2000MainMenuRawItem g_v2000_mainmenu_table[11] = {
+const V2000MainMenuRawItem g_v2000_mainmenu_table[13] = {
     { 0x00000016u, 0x40000006u, 0x400000D1u, 0x400000DAu, 0x883E53B5u, 0u },
     { 0x00000024u, 0x40000DD3u, 0x400000C1u, 0x400000DAu, 0x883E53A9u, 0u },
     { 0x00000008u, 0x40000005u, 0x400000D5u, 0x400000DAu, 0x883E53B9u, 0u },
@@ -520,20 +524,27 @@ const V2000MainMenuRawItem g_v2000_mainmenu_table[11] = {
     { 0x00000019u, 0x40000DC9u, 0x400000C8u, 0x400000DAu, 0x883E53BDu, 0u },
     { 0x00000022u, 0x40000DBCu, 0x400000C9u, 0x400000DAu, 0x883E53C9u, 0u },
     { 0x00000002u, 0x40000DE2u, 0x400000D9u, 0x400000DAu, 0x883E53C5u, 0u },
-    { 0x00000051u, 0u,          0x400000BEu, 0x400000DAu, (uint32)hebrew_cal_menu_entry, 0u },
-    { 0x00000052u, 0u,          0x400000C5u, 0x400000DAu, (uint32)zmanim_menu_entry,     0u }
+    { 0x00000051u, 0u,          0x400000BEu, 0x400000DAu, (uint32)hebrew_cal_menu_entry,  0u },
+    { 0x00000052u, 0u,          0x400000C5u, 0x400000DAu, (uint32)zmanim_menu_entry,      0u },
+    { 0x00000053u, 0u,          0x400000CEu, 0x400000DAu, (uint32)epub_reader_menu_entry, 0u },
+    { 0x00000054u, 0u,          0x400000CFu, 0x400000DAu, (uint32)games_menu_entry,       0u }
 };
 
 uint32 v2000_hook_mainmenu_get_item(uint32 menu_id, uint32 group_id, uint32 *item_out) {
-    if (group_id == 0u && (menu_id == 0x51u || menu_id == 0x52u)) {
+    if (group_id == 0u && menu_id >= 0x51u && menu_id <= 0x54u) {
         if (!item_out) return 0u;
         sdk_SCI_MEMCLR(item_out, 64u);
-        uint32 is_z = (menu_id == 0x52u) ? 1u : 0u;
-        const wchar *lbl = is_z ? k_mm_zmanim_lbl : k_mm_hebcal_lbl;
-        uint32 len       = is_z ? 6u : 11u;
-        uint32 icon_id   = is_z ? 0x400000C5u : 0x400000BEu;
-        uint32 fn        = is_z ? ((uint32)zmanim_menu_entry | 1u)
-                                : ((uint32)hebrew_cal_menu_entry | 1u);
+        const wchar *lbl = k_mm_hebcal_lbl;
+        uint32 len       = 11u;
+        uint32 icon_id   = 0x400000BEu;
+        uint32 fn        = (uint32)hebrew_cal_menu_entry | 1u;
+        if (menu_id == 0x52u) {
+            lbl = k_mm_zmanim_lbl; len = 6u; icon_id = 0x400000C5u; fn = (uint32)zmanim_menu_entry | 1u;
+        } else if (menu_id == 0x53u) {
+            lbl = k_mm_reader_lbl; len = 6u; icon_id = 0x400000CEu; fn = (uint32)epub_reader_menu_entry | 1u;
+        } else if (menu_id == 0x54u) {
+            lbl = k_mm_games_lbl;  len = 6u; icon_id = 0x400000CFu; fn = (uint32)games_menu_entry | 1u;
+        }
         item_out[0]  = group_id;     /* +0x00: group_id (matches Stock strd r1, sl, [r4]) */
         item_out[1]  = menu_id;      /* +0x04: menu_id */
         item_out[2]  = 2u;           /* +0x08: MMIMAINMENU_TEXT_TYPE_BUFFER */

@@ -717,6 +717,41 @@ def make_mainmenu_icon(kind: str, size: int = 60) -> Image.Image:
                fill=(208, 245, 240, 255), width=max(2, int(2.0 * s)))
         d.line([cx - int(u * 0.12), hy + int(13 * s), cx + int(u * 0.12), hy + int(13 * s)],
                fill=(170, 232, 224, 255), width=max(2, int(2.0 * s)))
+    elif kind == "READER":
+        # Open book with two crisp white pages, spine crease, and text lines
+        bw = int(u * 0.62)
+        bh = int(u * 0.46)
+        bx0, by0 = cx - bw // 2, cy - bh // 2 + 1 * s
+        gap = max(2, int(1.5 * s))
+        # Left page
+        d.rounded_rectangle([bx0, by0, cx - gap, by0 + bh], radius=3 * s, fill=C_WHITE + (255,))
+        # Right page
+        d.rounded_rectangle([cx + gap, by0, bx0 + bw, by0 + bh], radius=3 * s, fill=C_WHITE + (255,))
+        # Center spine strip
+        d.line([cx, by0 + 2 * s, cx, by0 + bh + 1 * s], fill=C_WHITE + (255,), width=max(2, int(2.2 * s)))
+        # Subtle text lines on both pages
+        for li in range(3):
+            ly = by0 + int(bh * (0.28 + li * 0.24))
+            d.line([bx0 + 3 * s, ly, cx - gap - 3 * s, ly], fill=tc + (255,), width=max(2, int(1.8 * s)))
+            d.line([cx + gap + 3 * s, ly, bx0 + bw - 3 * s, ly], fill=tc + (255,), width=max(2, int(1.8 * s)))
+    elif kind == "GAMES":
+        # Classic rounded gamepad silhouette with D-pad and two action buttons
+        gw = int(u * 0.66)
+        gh = int(u * 0.42)
+        gx0, gy0 = cx - gw // 2, cy - gh // 2 + 1 * s
+        d.rounded_rectangle([gx0, gy0, gx0 + gw, gy0 + gh], radius=int(gh * 0.48), fill=C_WHITE + (255,))
+        # Left D-pad cross
+        dx, dy = gx0 + int(gw * 0.29), cy + 1 * s
+        arm = int(u * 0.085)
+        dw = max(2, int(2.8 * s))
+        d.line([dx - arm, dy, dx + arm, dy], fill=tc + (255,), width=dw)
+        d.line([dx, dy - arm, dx, dy + arm], fill=tc + (255,), width=dw)
+        # Right A/B buttons
+        br = max(2, int(3.0 * s))
+        bx1, by1 = gx0 + int(gw * 0.68), cy - int(u * 0.04)
+        bx2, by2 = gx0 + int(gw * 0.78), cy + int(u * 0.06)
+        d.ellipse([bx1 - br, by1 - br, bx1 + br, by1 + br], fill=tc + (255,))
+        d.ellipse([bx2 - br, by2 - br, bx2 + br, by2 + br], fill=tc + (255,))
     else:
         # Clean rounded glyph circle
         r = int(u * 0.22)
@@ -1066,13 +1101,15 @@ def apply_nokia_theme_to_res(res: bytearray) -> None:
 
 
 def apply_fox_new_app_icons_to_res(res: bytearray) -> None:
-    """Injects 60x60 MainMenu icons for Calendario Hebreo (slot 189) and Zmanim (slot 196)
-    into FOX_S30's mmi_res_240X320.bin while preserving all FOX_S30 assets & exact file size."""
+    """Injects 60x60 MainMenu icons for Calendario Hebreo (189), Zmanim (196), Lector (205),
+    and Juegos (206) into FOX_S30's mmi_res_240X320.bin while preserving exact file size."""
     orig_len = len(res)
     assert orig_len == 11598348, f"Unexpected mmi_res length: {orig_len}"
     specs = [
         (189, "HEBCAL", "Calendario Hebreo"),
         (196, "ZMANIM", "Zmanim"),
+        (205, "READER", "Lector"),
+        (206, "GAMES",  "Juegos"),
     ]
     reps: dict[int, tuple[int, int, int, bytes]] = {}
     for slot, kind, label in specs:
@@ -1082,7 +1119,7 @@ def apply_fox_new_app_icons_to_res(res: bytearray) -> None:
         reps[slot] = (60, 60, 0x0316, enc)
         print(f"  [FOX_S30+ ICON] mod[1] slot[{slot}] {label} ({kind}, {col_hex}): 60x60, {len(enc)} B")
     used1, cap1 = _repack_mod_sec0(res, 1, reps)
-    print(f"  [FOX_S30+ RES] mod[1] sec[0]: +2 icons, {used1:,} / {cap1:,} B")
+    print(f"  [FOX_S30+ RES] mod[1] sec[0]: +{len(specs)} icons, {used1:,} / {cap1:,} B")
     assert len(res) == orig_len, "mmi_res length changed unexpectedly"
 
 

@@ -152,7 +152,7 @@ def verify_nokia_mmi_res_and_render(out_r: bytes, stk_r: bytes, fonts: dict):
     for bslot in range(225, 245):
         assert _extract_mod_slot(out_r, 1, bslot) == _extract_mod_slot(stk_r, 1, bslot), f"Bullet slot {bslot} changed!"
 
-    for cslot in (189, 196):
+    for cslot in (189, 196, 205, 206):
         im_c = decode_res_sprite(_extract_mod_slot(out_r, 1, cslot)[3])
         assert im_c.size == (60, 60), f"Custom MainMenu slot {cslot} size {im_c.size} != (60, 60)"
 
@@ -246,6 +246,10 @@ def verify_binary_patches():
     assert out_u[0x88AEC004 - USER_BASE : 0x88AEC004 - USER_BASE + 2] == b"\x03\x21"
     assert out_u[0x8833EC62 - USER_BASE : 0x8833EC62 - USER_BASE + 2] == b"\x01\x24"
     assert out_u[0x885944C8 - USER_BASE : 0x885944C8 - USER_BASE + 4] == b"\x00\x20\x00\xbf"
+    assert out_u[0x88AA9AD6 - USER_BASE : 0x88AA9AD6 - USER_BASE + 4] == b"\x00\x20\x70\x47", "S1 Sales_TriggerCB not disabled!"
+    assert out_u[0x88AA9A98 - USER_BASE : 0x88AA9A98 - USER_BASE + 4] == b"\x00\x20\x70\x47", "S1 Sales_TimerCB not disabled!"
+    assert out_u[0x8835A9A4 - USER_BASE : 0x8835A9A4 - USER_BASE + 4] != stk_u[0x8835A9A4 - USER_BASE : 0x8835A9A4 - USER_BASE + 4], "Screenshot hook missing @ 0x8835A9A4!"
+    assert len(out_u) <= 16 * 1024 * 1024, f"EXEC_USER_IMAGE exceeds 16 MiB partition: {len(out_u)}"
     assert b"ims" in out_r[0x33C14A : 0x33C1E0]
 
     assert out_u[0x885D1634 - USER_BASE : 0x885D1634 - USER_BASE + 2] == b"\x00\xbf", "N1 PopMenu cid=3 NOP missing"
@@ -576,19 +580,21 @@ def run_all_tests():
     assert emu.max_alloc == max_alloc_before, f"Idle max_alloc increased: {emu.max_alloc} > {max_alloc_before}"
     print(f"  PASS: nokia_ui + demo_s30 (0x{demo_win_id:08X}) verified with zero heap leak!")
 
-    print("=== [TEST 7] MainMenu 11 Items (Stock 9 + Cal. Hebreo + Zmanim) ===")
+    print("=== [TEST 7] MainMenu 13 Items (Stock 9 + Cal. Hebreo + Zmanim + Lector + Juegos) ===")
     tbl_addr = s["g_v2000_mainmenu_table"]
-    menu_ids = [emu.r_u32(tbl_addr + i * 24) for i in range(11)]
-    assert menu_ids[9] == 0x51 and menu_ids[10] == 0x52, f"Unexpected MainMenu table IDs: {menu_ids}"
+    menu_ids = [emu.r_u32(tbl_addr + i * 24) for i in range(13)]
+    assert menu_ids[9:13] == [0x51, 0x52, 0x53, 0x54], f"Unexpected MainMenu table IDs: {menu_ids}"
     list_ptr = emu.call_thumb(0x8839FDCC)
-    assert list_ptr != 0 and emu.r_u32(list_ptr) == 11, f"MainMenu GetStaticMenuList count expected 11, got {emu.r_u32(list_ptr) if list_ptr else 0}"
+    assert list_ptr != 0 and emu.r_u32(list_ptr) == 13, f"MainMenu GetStaticMenuList count expected 13, got {emu.r_u32(list_ptr) if list_ptr else 0}"
     item_out = emu.alloc(64)
-    # Test custom items 0x51, 0x52 and native Stock fallback 0x16 (Call log)
+    # Test custom items 0x51..0x54 and native Stock fallback 0x16 (Call log)
     ok_stk = emu.call_thumb(s["v2000_hook_mainmenu_get_item"], 0x16, 0, item_out)
     assert ok_stk == 1 and emu.r_u32(item_out + 0x04) == 0x16 and emu.r_u32(item_out + 0x18) == 0x400000D1
     for mid, exp_lbl, exp_ico, exp_fn in (
         (0x51, "Cal. Hebreo", 0x400000BE, s["hebrew_cal_menu_entry"] | 1),
         (0x52, "Zmanim",      0x400000C5, s["zmanim_menu_entry"] | 1),
+        (0x53, "Lector",      0x400000CE, s["epub_reader_menu_entry"] | 1),
+        (0x54, "Juegos",      0x400000CF, s["games_menu_entry"] | 1),
     ):
         ok_it = emu.call_thumb(s["v2000_hook_mainmenu_get_item"], mid, 0, item_out)
         assert ok_it == 1
@@ -598,7 +604,7 @@ def run_all_tests():
         assert emu.r_u32(item_out + 0x18) == exp_ico
         assert emu.r_u32(item_out + 0x24) == 0x400000DA
         assert emu.r_u32(item_out + 0x2C) == exp_fn
-    print(f"  PASS: MainMenu returns 11 items cleanly (IDs 0x51='Cal. Hebreo', 0x52='Zmanim')!")
+    print("  PASS: MainMenu returns 13 items cleanly (0x51='Cal. Hebreo', 0x52='Zmanim', 0x53='Lector', 0x54='Juegos')!")
 
     print("=== [TEST 8] Calendario Hebreo App (0x003E0110) ===")
     heb_wid = 0x003E0110
@@ -773,6 +779,200 @@ def run_all_tests():
     emu.w_u8(nv_ptr + 0x16, old_il)
     _ = z_st
     print(f"  PASS: Zmanim UI + 20 cities + NOAA precision max_err={max_solar_err}s (<= 60s) + Israel 22 Tishrei/JLM 40m verified!")
+
+    print("=== [TEST 10] sales.c Telemetry Disabled (S1) ===")
+    assert emu.call_thumb(0x88AA9AD6, 0, 0) == 0, "Sales_TriggerCB should return 0"
+    assert emu.call_thumb(0x88AA9A98, 0) == 0, "Sales_TimerCB should return 0"
+    print("  PASS: sales.c trigger & timer callbacks return 0 immediately (no NV/timer/HTTP)!")
+
+    print("=== [TEST 11] Lector Universal (epub_reader, 0x003E0130) ===")
+    import io, zipfile
+    emu.vfs_put("E:\\Books\\prueba.txt", "Hola mundo V2000\nשלום עולם עם ניקוד: בְּרֵאשִׁית\n".encode("utf-8"))
+    ep_buf = io.BytesIO()
+    with zipfile.ZipFile(ep_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/container.xml",
+            '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:urn:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        zf.writestr("OEBPS/content.opf",
+            '<?xml version="1.0"?><package version="2.0" xmlns="http://www.idpf.org/2007/opf">'
+            '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Demo Libro</dc:title></metadata>'
+            '<manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>'
+            '<spine><itemref idref="c1"/></spine></package>')
+        zf.writestr("OEBPS/ch1.xhtml",
+            '<html><body><h1>Capitulo 1</h1><p>Texto de prueba en espanol con lectura fluida.</p>'
+            '<p>בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ.</p></body></html>')
+    emu.vfs_put("E:\\Books\\demo.epub", ep_buf.getvalue())
+
+    epub_wid = 0x003E0130
+    emu.check_win_id_native(epub_wid)
+    live_before = set(emu.live_allocs.keys())
+    emu.call_thumb(s["epub_reader_menu_entry"], 0, 0)
+    assert epub_wid in emu.open_wins, "epub_reader did not open!"
+    epub_ptr = emu.open_wins[epub_wid]["add"]
+    emu.send_win_msg(epub_wid, 0xF021)  # MSG_OPEN_WINDOW (zero SFS!)
+    emu.send_win_msg(epub_wid, 0xF024)  # MSG_GET_FOCUS
+    emu.send_win_msg(epub_wid, 0xF025)  # MSG_FULL_PAINT (deferred settings load)
+    emu.drain_queue()
+    emu.canvas.save(OUT_DIR / "preview_12_reader_home.png")
+    # Enter browser (home item 0 -> E:\ -> Books -> demo.epub)
+    emu.press_key("enter")
+    emu.drain_queue()
+    # Select E:\ (down from D:\ if needed or test first dir)
+    for _ in range(3):
+        emu.send_win_msg(epub_wid, 0xF025)
+        emu.drain_queue()
+    emu.press_key("down")
+    emu.press_key("enter")
+    emu.drain_queue()
+    emu.send_win_msg(epub_wid, 0xF025)
+    emu.drain_queue()
+    # Open Books/ folder, then navigate to demo.epub (sorted alphabetically before prueba.txt)
+    emu.press_key("enter")
+    emu.drain_queue()
+    emu.send_win_msg(epub_wid, 0xF025)
+    emu.drain_queue()
+    emu.press_key("enter")
+    emu.drain_queue()
+    for _ in range(4):
+        emu.send_win_msg(epub_wid, 0xF025)
+        emu.drain_queue()
+    emu.canvas.save(OUT_DIR / "preview_12b_reader_page.png")
+    # Font up/down, bookmark, close
+    emu.press_key("#")
+    emu.drain_queue()
+    emu.send_win_msg(epub_wid, 0xF025)
+    emu.press_key("*")
+    emu.drain_queue()
+    emu.send_win_msg(epub_wid, 0xF025)
+    emu.press_key("0")
+    emu.drain_queue()
+    emu.send_win_msg(epub_wid, 0xF025)
+    emu.close_win(epub_wid)
+    emu.drain_queue()
+    assert epub_wid not in emu.open_wins and epub_ptr in emu.freed_allocs
+    assert emu.backlight_allow == 1, f"epub_reader left backlight locked: {emu.backlight_allow}"
+    epub_leaks = set(emu.live_allocs.keys()) - live_before
+    assert not epub_leaks, f"epub_reader heap leaks: {[hex(p) for p in epub_leaks]}"
+    print("  PASS: Lector Universal (TXT + deflated EPUB + Hebrew/Nikud + 0 leaks + backlight restored)!")
+
+    print("=== [TEST 12] Juegos Nativos (games, 0x003E0140) ===")
+    games_wid = 0x003E0140
+    emu_g = MocorEmu()
+    emu_g.check_win_id_native(games_wid)
+    live_before = set(emu_g.live_allocs.keys())
+    emu_g.call_thumb(s["games_menu_entry"], 0, 0)
+    assert games_wid in emu_g.open_wins, "games did not open!"
+    games_ptr = emu_g.open_wins[games_wid]["add"]
+    emu_g.send_win_msg(games_wid, 0xF021)  # MSG_OPEN_WINDOW (zero SFS!)
+    emu_g.send_win_msg(games_wid, 0xF024)  # MSG_GET_FOCUS
+    emu_g.send_win_msg(games_wid, 0xF025)  # MSG_FULL_PAINT (deferred load_records)
+    emu_g.drain_queue()
+    emu_g.canvas.save(OUT_DIR / "preview_13_games_home.png")
+    # Enter Action -> Snake (1 -> 1)
+    emu_g.press_key("1")
+    emu_g.drain_queue()
+    emu_g.press_key("1")
+    emu_g.drain_queue()
+    emu_g.tick_timers(400)
+    emu_g.press_key("down")
+    emu_g.tick_timers(400)
+    emu_g.press_key("left")
+    emu_g.tick_timers(400)
+    emu_g.canvas.save(OUT_DIR / "preview_13b_games_snake.png")
+    # Pause -> Exit to card -> back to list -> back to home
+    emu_g.press_key("lsk")
+    emu_g.drain_queue()
+    emu_g.press_key("4")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    # Enter Puzzle (2) -> 2048 (1) and play moves
+    emu_g.press_key("2")
+    emu_g.drain_queue()
+    emu_g.press_key("1")
+    emu_g.drain_queue()
+    for mv in ("left", "down", "right", "up"):
+        emu_g.press_key(mv)
+        emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    emu_g.press_key("4")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    # Enter Board (3) -> Chess (mcu-max, 1) and move pawn e2 -> e4
+    emu_g.press_key("3")
+    emu_g.drain_queue()
+    emu_g.press_key("1")
+    emu_g.drain_queue()
+    emu_g.press_key("enter")
+    emu_g.press_key("up")
+    emu_g.press_key("up")
+    emu_g.press_key("enter")
+    emu_g.drain_queue()
+    emu_g.tick_timers(800)
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    emu_g.press_key("4")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    # RSK from Home closes window
+    emu_g.press_key("rsk")
+    emu_g.drain_queue()
+    assert games_wid not in emu_g.open_wins and games_ptr in emu_g.freed_allocs
+    assert emu_g.backlight_allow == 1, f"games left backlight locked: {emu_g.backlight_allow}"
+    games_leaks = set(emu_g.live_allocs.keys()) - live_before
+    assert not games_leaks, f"games heap leaks: {[hex(p) for p in games_leaks]}"
+    g_dats = [k for k in emu_g.vfs_files if "\\Games\\g" in k and k.lower().endswith(".dat")]
+    assert g_dats, f"Expected game record file saved in VFS, got {list(emu_g.vfs_files.keys())}"
+    emu_g.check_heap_integrity()
+    print(f"  PASS: Juegos Nativos (Snake + 2048 + Chess mcu-max, {len(g_dats)} record file(s), 0 leaks, backlight restored)!")
+
+    print("=== [TEST 13] Captura de Pantalla Global (MSG_KEYLONG_GREEN = 0xFC05) ===")
+    # Draw known RGB565 pattern onto framebuffer (y >= 18) and save expected pixels
+    fb_base = 0x82000000
+    exp_px = [
+        (10, 20, 0xF800),   # red
+        (120, 160, 0x07E0), # green
+        (230, 310, 0x001F), # blue
+    ]
+    for px_x, px_y, c565 in exp_px:
+        emu.w_u16(fb_base + (px_y * 240 + px_x) * 2, c565)
+    # Remove any prior screenshot keys
+    for k in [kk for kk in emu.vfs_files if "screenshots" in kk.lower()]:
+        del emu.vfs_files[k]
+    emu.dispatch_calls.clear()
+    live_before = set(emu.live_allocs.keys())
+    rc1 = emu.call_thumb(s["v2000_hook_focus_dispatch"], WIN_LIST, 0xFC05, 0)
+    assert rc1 == 1, f"Expected 1 from screenshot capture, got {rc1}"
+    k1 = next((k for k in emu.vfs_files if k.upper().endswith("SHOT_0001.BMP")), None)
+    assert k1 is not None, f"shot_0001.bmp not created! VFS: {list(emu.vfs_files.keys())}"
+    bmp1 = bytes(emu.vfs_files[k1])
+    assert len(bmp1) == 230454, f"Expected 230454 B BMP, got {len(bmp1)}"
+    assert bmp1[:2] == b"BM"
+    assert struct.unpack_from("<iiHHII", bmp1, 18) == (240, 320, 1, 24, 0, 230400)
+    for px_x, px_y, c565 in exp_px:
+        r_e = (((c565 >> 11) & 0x1F) << 3) | (((c565 >> 11) & 0x1F) >> 2)
+        g_e = (((c565 >> 5) & 0x3F) << 2) | (((c565 >> 5) & 0x3F) >> 4)
+        b_e = ((c565 & 0x1F) << 3) | ((c565 & 0x1F) >> 2)
+        row_off = 54 + (319 - px_y) * (240 * 3) + px_x * 3
+        b_g, g_g, r_g = bmp1[row_off], bmp1[row_off + 1], bmp1[row_off + 2]
+        assert (r_g, g_g, b_g) == (r_e, g_e, b_e), f"BMP pixel mismatch @ ({px_x},{px_y}): got {(r_g,g_g,b_g)} vs {(r_e,g_e,b_e)}"
+    # Second capture -> shot_0002.bmp
+    rc2 = emu.call_thumb(s["v2000_hook_focus_dispatch"], WIN_LIST, 0xFC05, 0)
+    assert rc2 == 1 and any(k.upper().endswith("SHOT_0002.BMP") for k in emu.vfs_files)
+    # Normal key delegates cleanly to 0x8835a3a0
+    emu.call_thumb(s["v2000_hook_focus_dispatch"], WIN_LIST, 0xFA02, 0)
+    assert emu.dispatch_calls == [(WIN_LIST, 0xFA02, 0)], f"Expected passthrough dispatch, got {emu.dispatch_calls}"
+    assert not (set(emu.live_allocs.keys()) - live_before), "Screenshot heap leak!"
+    print("  PASS: Captura global (shot_0001.bmp + shot_0002.bmp 230,454 B, pixel-exact, passthrough OK, 0 leaks)!")
 
     # Phase 3 & 4 semi-native audit
     emu.check_heap_integrity()

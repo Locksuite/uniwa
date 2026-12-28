@@ -8,7 +8,7 @@
     "user_base": "0x88000000",
     "kernel_base": "0x80a05e00",
     "payload_base": "0x88D24000",
-    "payload_max_bytes": 262144,
+    "payload_max_bytes": 524288,
     "dhtb_size_offset": "0x30",
     "mmi_res_exact_size": 11598348,
     "lcd": {
@@ -1795,6 +1795,16 @@
       "signature": "void f(const void *sig)",
       "category": "sms_mmi",
       "notes": "confirmacion de MNSMS_UpdateSmsStatus (0xA1C3); se llama desde 0x885e8094"
+    },
+    {
+      "addr": "0x8835a3a0",
+      "call_addr": "0x8835a3a1",
+      "mode": "thumb",
+      "macro": "sdk_MMK_DispatchMsgToHandle",
+      "name": "MMK_DispatchMsgToHandle",
+      "signature": "uint32 MMK_DispatchMsgToHandle(uint32 win, uint32 msg_id, const void *param)",
+      "category": "mmk",
+      "notes": "Target of bl @ 0x8835a9a4 inside MMK_DispatchToFocusWin"
     }
   ],
   "forbidden_apis": [
@@ -2069,7 +2079,9 @@
       "0x003E0118": "CTRL_HEBREW_CAL_EDIT",
       "0x003E0120": "WIN_ZMANIM_MAIN",
       "0x003E0128": "CTRL_ZMANIM_EDIT",
-      "0x003E0007": "WIN_SMSV2_VOICE"
+      "0x003E0007": "WIN_SMSV2_VOICE",
+      "0x003E0130": "WIN_EPUB_READER_MAIN",
+      "0x003E0140": "WIN_GAMES_MAIN"
     },
     "future_apps_range": "0x003E0100..0x003E0FFF"
   },
@@ -2102,7 +2114,9 @@
       "410": "240x320 sabm background",
       "411": "IMAGE_THEME_BG (240x320 ABMR)",
       "189": "MainMenu Hebrew Calendar 60x60 ABMR icon (0x400000be, unused in Stock V05)",
-      "196": "MainMenu Zmanim 60x60 ABMR icon (0x400000c5, unused in Stock V05)"
+      "196": "MainMenu Zmanim 60x60 ABMR icon (0x400000c5, unused in Stock V05)",
+      "205": "MainMenu Lector 60x60 ABMR icon (0x400000ce, unused in Stock V05)",
+      "206": "MainMenu Juegos 60x60 ABMR icon (0x400000cf, unused in Stock V05)"
     }
   },
   "protected_patches": {
@@ -2139,7 +2153,10 @@
       "0x8839fcde",
       "0x8839fdd8",
       "0x8839fe40",
-      "0x88bc90a6"
+      "0x88bc90a6",
+      "0x8835a9a4",
+      "0x88aa9ad6",
+      "0x88aa9a98"
     ],
     "preserved_patch_groups": [
       "K1-K8 (Kosher removals: FM/Games/Browser/MMS + Idle Right->Messages + Keylock pad)",
@@ -2397,6 +2414,11 @@
       "date": "2026-12-25",
       "category": "window_id",
       "summary": "Reserved 0x003E0007 = WIN_SMSV2_VOICE"
+    },
+    {
+      "date": "2026-12-27",
+      "category": "rom_v3_plus",
+      "summary": "Raised payload_max_bytes to 524288 (UserImg partition verified 16 MiB in fdl2.bin @ 0xf5c8). Added MMK_DispatchMsgToHandle @ 0x8835a3a0, hook sites 0x8835a9a4/0x88aa9ad6/0x88aa9a98, windows 0x003E0130 (Lector) and 0x003E0140 (Juegos), icon slots 205 and 206."
     }
   ]
 }
